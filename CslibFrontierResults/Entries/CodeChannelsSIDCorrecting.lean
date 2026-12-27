@@ -19,7 +19,8 @@ register_result "sid-channel-correcting-decidable" where
   topic := "formal languages"
   sources := [
     { paper := JurgensenKonstantinidis1997,
-      theorem := "Theorem 4.2; Definition 4.1(b) for η = *; SID channels",
+      theorem := "Theorem 4.2 (substitution-only SID channels); Definition 4.1(b) for η = *; \
+        SID channels",
       locator := "Section 4, pp. 531 and 534–535" }
   ]
   theorems := [

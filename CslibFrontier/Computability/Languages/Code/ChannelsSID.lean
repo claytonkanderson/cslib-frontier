@@ -471,10 +471,11 @@ own reading.
 The chapter speaks of "inserting symbols between message symbols" (p. 534); `sid` also allows
 insertions before the first and after the last symbol of a finite word (`SIDEdit.ins` at
 positions `0` and `|w|`). This is harmless for the P-channel properties: by `𝒫₂` a P-channel
-must allow every error inside a context `u · v · w`, where positions at the ends of `v` are
-interior, and since outputs may be received at any time (p. 524), insertions at the ends are not
-distinguished from a shift of the output. It does enlarge the output sets of single words; the
-results proved for `sid` (Theorems 4.1 and 4.2) hold for this larger channel. -/
+must allow every error of `v` inside any context `u · v · w`, and there the positions at the ends
+of `v` lie between message symbols, so a P-channel that allows insertions between message
+symbols already produces these outputs for `v` in context. It does enlarge the output sets of
+single words; the results proved for `sid` (Theorems 4.1 and 4.2) hold for this larger
+channel. -/
 def sid [Inhabited α] (bs : List SIDBound) : Channel α :=
   fun y' y => ∃ e : SIDPattern α, e.IsAdmissible bs ∧ y'.schema = e.edit y.schema
 
