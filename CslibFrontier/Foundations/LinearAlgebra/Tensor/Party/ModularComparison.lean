@@ -37,7 +37,7 @@ of every bipartite flattening (`Cslib.PartyTensor.ModularLe.rank_toMatrix_push_l
 are `r > s`. Choose a nonsingular `r × r` block of the flattening of `X`, scaled to integers. On
 the `n`-th power this block is the `n`-th Kronecker power of the scaled block. A comparison writes
 it as a matrix of rank at most `2 ^ (ε n) s ^ n` plus a small error plus a multiple of `2 ^ (c n)`,
-which `Cslib.ForMathlib.Matrix.exists_rate_forall_eventually_not_kronPow_approx` excludes for a
+which `Cslib.ForMathlib.Matrix.exists_rate_forall_eventually_not_kroneckerPow_approx` excludes for a
 suitable rate `c` and small `ε`.
 
 The paper states the definition on tensors over a set of at least two points. Here any finite set
@@ -232,7 +232,7 @@ theorem ModularLe.rank_toMatrix_push_le [Nonempty I] {X Y : PartyTensor ℚ I} (
     rw [div_mul_eq_mul_div, div_lt_iff₀ (by positivity)]
     nlinarith
   obtain ⟨c, hc, hrate⟩ :=
-    ForMathlib.Matrix.exists_rate_forall_eventually_not_kronPow_approx hA (by positivity) hβ d
+    ForMathlib.Matrix.exists_rate_forall_eventually_not_kroneckerPow_approx hA (by positivity) hβ d
   obtain ⟨H, hH⟩ := h (Real.logb 2 β) (Real.logb_pos one_lt_two (by exact_mod_cast hβ1)) c hc
   set B : ℚ := ∑ y, |Y.entry y|
   have hB (y) : |Y.entry y| ≤ B := single_le_sum (fun y _ => abs_nonneg (Y.entry y)) (mem_univ y)
@@ -261,7 +261,7 @@ theorem ModularLe.rank_toMatrix_push_le [Nonempty I] {X Y : PartyTensor ℚ I} (
         ∏ k, X.entry (cutEquiv cut X (ρ (i k), κ (j k))) := by
       rw [hblock]
       rfl
-    simp only [ForMathlib.Matrix.kronPow_apply, Matrix.smul_apply, Matrix.submatrix_apply,
+    simp only [Matrix.kroneckerPow_apply, Matrix.smul_apply, Matrix.submatrix_apply,
       toMatrix_push_apply, T, withEntry_entry, smul_eq_mul, A, Matrix.of_apply, Int.cast_prod,
       ← hZ, prod_mul_distrib, prod_const, card_univ, Fintype.card_fin, hX]
     push_cast

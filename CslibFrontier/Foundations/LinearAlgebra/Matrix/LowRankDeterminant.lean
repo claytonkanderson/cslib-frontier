@@ -11,7 +11,9 @@ public import CslibFrontier.Init
 public import Mathlib.LinearAlgebra.Matrix.Rank
 public import Mathlib.Algebra.Order.Ring.Abs
 public import Mathlib.Order.Filter.AtTopBot.Defs
+public import CslibFrontier.Foundations.LinearAlgebra.Matrix.KroneckerRank
 
+import CslibFrontier.Foundations.LinearAlgebra.Matrix.TwoErrorMinor
 import Mathlib.Algebra.Order.BigOperators.Ring.Finset
 import Mathlib.Analysis.SpecialFunctions.Log.Basic
 import Mathlib.Analysis.SpecificLimits.Basic
@@ -43,6 +45,9 @@ row expansion, gives the same exponential rate.
 * `Cslib.ForMathlib.Matrix.abs_det_add_le_of_rank_le`: the bound for a low-rank matrix plus a
   small error.
 * `Cslib.ForMathlib.Matrix.det_add_two_pow_smul_ne_zero`: nonsingularity of `W + 2 ^ e N`.
+* `Cslib.ForMathlib.Matrix.exists_rate_forall_eventually_not_kroneckerPow_approx`: a Kronecker
+  power of a nonsingular integer matrix is not a low-rank matrix plus a small error plus a
+  multiple of a large power of two.
 
 ## References
 
@@ -73,24 +78,6 @@ theorem abs_det_le_factorial_mul_prod {R : Type*} [CommRing R] [LinearOrder R]
     _ = (Fintype.card ι).factorial * ∏ i, w i := by
         rw [sum_const, card_univ, Fintype.card_perm, nsmul_eq_mul]
 
-/-- A square matrix whose rows indexed by `s` are rows of `P` is singular when `s` has more
-elements than the rank of `P`. -/
-private theorem det_piecewise_eq_zero {K : Type*} [Field K] {P L : Matrix ι ι K} {s : Finset ι}
-    (hs : P.rank < s.card) : Matrix.det (s.piecewise P L) = 0 := by
-  by_contra hdet
-  have hli : LinearIndependent K (Matrix.row (s.piecewise P L)) :=
-    linearIndependent_row_iff_isUnit.2 ((isUnit_iff_isUnit_det _).2 (Ne.isUnit hdet))
-  have hrow : Matrix.row (s.piecewise P L) ∘ ((↑) : s → ι) =
-      (P.submatrix ((↑) : s → ι) id).row :=
-    funext fun i => funext fun j => by
-      exact congrFun (s.piecewise_eq_of_mem (P : ι → ι → K) L i.property) j
-  have hsub : LinearIndependent K (P.submatrix ((↑) : s → ι) id).row :=
-    hrow ▸ hli.comp _ Subtype.val_injective
-  have hrank : (P.submatrix ((↑) : s → ι) id).rank = s.card := by
-    rw [← finrank_span_range_row, finrank_span_eq_card hsub, Fintype.card_coe]
-  exact absurd ((hrank.symm.trans_le (rank_submatrix_le_of_finite_width P _ _)).trans_lt hs)
-    (lt_irrefl _)
-
 /-- **A low-rank matrix plus a small error.** If `P` has rank at most `k ≤ N` for `N` rows, the
 entries of `P` are at most `a` and those of `L` at most `b`, with `0 ≤ b ≤ a`, then
 `|det (P + L)| ≤ 2 ^ N * N! * a ^ k * b ^ (N - k)`. -/
@@ -99,16 +86,14 @@ theorem abs_det_add_le_of_rank_le {K : Type*} [Field K] [LinearOrder K] [IsStric
     (hb : 0 ≤ b) (hba : b ≤ a) (hP : ∀ i j, |P i j| ≤ a) (hL : ∀ i j, |L i j| ≤ b) :
     |(P + L).det| ≤
       2 ^ Fintype.card ι * (Fintype.card ι).factorial * a ^ k * b ^ (Fintype.card ι - k) := by
-  have hexp : (P + L).det = ∑ s : Finset ι, Matrix.det (s.piecewise P L) :=
-    (detRowAlternating : (ι → K) [⋀^ι]→ₗ[K] K).map_add_univ P L
-  have hterm (s : Finset ι) : |Matrix.det (s.piecewise P L)| ≤
+  have hterm (s : Finset ι) : |(Matrix.of (s.piecewise P L)).det| ≤
       (Fintype.card ι).factorial * (a ^ k * b ^ (Fintype.card ι - k)) := by
     rcases lt_or_ge k s.card with hs | hs
-    · rw [det_piecewise_eq_zero (hk.trans_lt hs), abs_zero]
+    · rw [det_piecewise_eq_zero_of_rank_lt P L (hk.trans_lt hs), abs_zero]
       exact mul_nonneg (by positivity) (mul_nonneg (pow_nonneg (hb.trans hba) _) (pow_nonneg hb _))
     refine (abs_det_le_factorial_mul_prod (w := fun i => if i ∈ s then a else b)
       fun i j => ?_).trans (mul_le_mul_of_nonneg_left ?_ (by positivity))
-    · by_cases hi : i ∈ s <;> simp [piecewise, hi, hP, hL]
+    · by_cases hi : i ∈ s <;> simp [Finset.piecewise, hi, hP, hL]
     have hprod : ∏ i, (if i ∈ s then a else b) = a ^ s.card * b ^ (Fintype.card ι - s.card) := by
       rw [prod_ite, prod_const, prod_const, filter_mem_eq_inter, univ_inter, filter_not,
         filter_mem_eq_inter, univ_inter, card_sdiff_of_subset s.subset_univ, card_univ]
@@ -121,7 +106,7 @@ theorem abs_det_add_le_of_rank_le {K : Type*} [Field K] [LinearOrder K] [IsStric
           omega
       _ ≤ a ^ s.card * (a ^ t * b ^ (Fintype.card ι - (s.card + t))) := by gcongr
       _ = a ^ (s.card + t) * b ^ (Fintype.card ι - (s.card + t)) := by ring
-  rw [hexp]
+  rw [det_add_eq_sum_piecewise]
   refine (abs_sum_le_sum_abs _ _).trans ((sum_le_sum fun s _ => hterm s).trans_eq ?_)
   rw [sum_const, card_univ, Fintype.card_finset, nsmul_eq_mul, Nat.cast_pow, Nat.cast_ofNat]
   ring
@@ -153,36 +138,7 @@ theorem det_add_two_pow_smul_ne_zero {W W' N : Matrix ι ι ℤ} {u : ℤ} {v e 
     exact mul_ne_zero (pow_ne_zero _ (pow_ne_zero _ two_ne_zero)) hdetQ
   exact right_ne_zero_of_mul hprod
 
-/-! ### Kronecker powers indexed by tuples -/
-
-/-- The `n`-fold Kronecker power of a matrix, with rows and columns indexed by `n`-tuples. -/
-@[expose] def kronPow {α β R : Type*} [CommMonoid R] (A : Matrix α β R) (n : ℕ) :
-    Matrix (Fin n → α) (Fin n → β) R :=
-  of fun i j => ∏ k, A (i k) (j k)
-
-theorem kronPow_apply {α β R : Type*} [CommMonoid R] (A : Matrix α β R) (n : ℕ) (i : Fin n → α)
-    (j : Fin n → β) : kronPow A n i j = ∏ k, A (i k) (j k) :=
-  rfl
-
-/-- Kronecker powers are multiplicative. -/
-theorem kronPow_mul {α β γ R : Type*} [CommSemiring R] [Fintype β] (A : Matrix α β R)
-    (B : Matrix β γ R) (n : ℕ) : kronPow A n * kronPow B n = kronPow (A * B) n := by
-  ext i j
-  simp only [kronPow, _root_.Matrix.mul_apply, of_apply]
-  rw [Fintype.prod_sum]
-  exact sum_congr rfl fun l _ => prod_mul_distrib.symm
-
-/-- The Kronecker power of a scalar matrix. -/
-theorem kronPow_smul_one {α R : Type*} [CommSemiring R] [DecidableEq α] (z : R) (n : ℕ) :
-    kronPow (z • (1 : Matrix α α R)) n = z ^ n • 1 := by
-  ext i j
-  simp only [kronPow, of_apply, _root_.Matrix.smul_apply, smul_eq_mul]
-  by_cases h : i = j
-  · subst h
-    simp
-  · obtain ⟨k, hk⟩ : ∃ k, i k ≠ j k := not_forall.mp fun h' => h (funext h')
-    rw [prod_eq_zero (mem_univ k) (by simp [hk])]
-    simp [h]
+/-! ### Kronecker powers -/
 
 /-- A nonzero integer is a power of two times an odd integer. -/
 private theorem exists_eq_two_pow_mul_odd {z : ℤ} (hz : z ≠ 0) :
@@ -194,11 +150,12 @@ private theorem exists_eq_two_pow_mul_odd {z : ℤ} (hz : z ≠ 0) :
 
 /-- If `det A = 2 ^ v * u` with `u` odd and `n * v < e`, then the `n`-th Kronecker power of `A`
 stays nonsingular after adding any integral multiple of `2 ^ e`. -/
-theorem det_kronPow_add_two_pow_smul_ne_zero {A : Matrix ι ι ℤ} {u : ℤ} {v n e : ℕ} (hu : Odd u)
-    (hA : A.det = 2 ^ v * u) (he : n * v < e) (N : Matrix (Fin n → ι) (Fin n → ι) ℤ) :
-    (kronPow A n + (2 : ℤ) ^ e • N).det ≠ 0 :=
-  det_add_two_pow_smul_ne_zero (W' := kronPow (adjugate A) n) hu.pow
-    (by rw [kronPow_mul, adjugate_mul, hA, kronPow_smul_one, mul_pow, ← pow_mul, mul_comm v n])
+theorem det_kroneckerPow_add_two_pow_smul_ne_zero {A : Matrix ι ι ℤ} {u : ℤ} {v n e : ℕ}
+    (hu : Odd u) (hA : A.det = 2 ^ v * u) (he : n * v < e) (N : Matrix (Fin n → ι) (Fin n → ι) ℤ) :
+    (kroneckerPow A n + (2 : ℤ) ^ e • N).det ≠ 0 :=
+  det_add_two_pow_smul_ne_zero (W' := kroneckerPow (adjugate A) n) hu.pow
+    (by rw [← kroneckerPow_mul, adjugate_mul, hA, kroneckerPow_smul, kroneckerPow_one_matrix,
+      mul_pow, ← pow_mul, mul_comm v n])
     he
 
 /-- **Kronecker powers of a nonsingular integral matrix resist low-rank approximation modulo high
@@ -208,11 +165,11 @@ powers of two.** Let `A` be a nonsingular integral `r × r` matrix, `D` a natura
 at most `Q ^ n` and those of `L` at most `D ^ n / 2 ^ (c n)` in absolute value.
 
 This is the flattening argument in [OpenAI2026ArithmeticTensorGeometry, proof of Lemma 5.2]. -/
-theorem exists_rate_forall_eventually_not_kronPow_approx {r s : ℕ}
+theorem exists_rate_forall_eventually_not_kroneckerPow_approx {r s : ℕ}
     {A : Matrix (Fin r) (Fin r) ℤ} (hA : A.det ≠ 0) {β : ℚ} (hβ0 : 0 ≤ β) (hβ : β * s < r)
     (D : ℕ) : ∃ c : ℕ, 0 < c ∧ ∀ Q : ℚ, ∀ᶠ n in Filter.atTop,
       ∀ (P L : Matrix (Fin n → Fin r) (Fin n → Fin r) ℚ) (N : Matrix _ _ ℤ),
-        (∀ i j, (kronPow A n i j : ℚ) = P i j + L i j + 2 ^ (c * n) * N i j) →
+        (∀ i j, (kroneckerPow A n i j : ℚ) = P i j + L i j + 2 ^ (c * n) * N i j) →
         (P.rank : ℚ) ≤ β ^ n * s ^ n → (∀ i j, |P i j| ≤ Q ^ n) →
         (∀ i j, |L i j| ≤ D ^ n / 2 ^ (c * n)) → False := by
   obtain ⟨v, u, hu, hdet⟩ := exists_eq_two_pow_mul_odd hA
@@ -233,9 +190,10 @@ theorem exists_rate_forall_eventually_not_kronPow_approx {r s : ℕ}
     exact this.eventually (gt_mem_nhds (Real.log_pos one_lt_two))
   filter_upwards [hlim, Filter.eventually_ge_atTop 1] with n hn hn1
   intro P L N hPLN hrank hP hL
-  have hM := det_kronPow_add_two_pow_smul_ne_zero hu hdet (e := c * n)
+  have hM := det_kroneckerPow_add_two_pow_smul_ne_zero hu hdet (e := c * n)
     (by rw [hc]; nlinarith [Nat.mul_pos (Nat.mul_pos four_pos hr) D.succ_pos]) (-N)
-  have hcast : (Int.castRingHom ℚ).mapMatrix (kronPow A n + (2 : ℤ) ^ (c * n) • -N) = P + L := by
+  have hcast :
+      (Int.castRingHom ℚ).mapMatrix (kroneckerPow A n + (2 : ℤ) ^ (c * n) • -N) = P + L := by
     ext i j
     simp only [RingHom.mapMatrix_apply, map_apply, _root_.Matrix.add_apply,
       _root_.Matrix.smul_apply, _root_.Matrix.neg_apply, smul_eq_mul, eq_intCast, Int.cast_add,

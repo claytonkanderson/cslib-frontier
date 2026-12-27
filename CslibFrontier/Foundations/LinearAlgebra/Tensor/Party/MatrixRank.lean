@@ -29,8 +29,8 @@ column of the flattening across a cut together choose one index per party (`cutE
 
 ## Main results
 
-* `cutEquiv`, `toMatrix_push_apply`: the entries of the flattening across a cut, and
-  `cutEquiv_pow`: the flattening of a power in coordinates.
+* `cutEquiv_pow`: on a power, a tuple of rows and a tuple of columns of the flattening across a
+  cut choose the indices of the corresponding rows and columns of the base.
 * `antisymmRel_unit_rank`, `le_iff_rank_toMatrix_le`: the diagonal normal form and restriction
   criterion, including rectangular matrices and rank zero.
 * `SpectralPoint.apply_two`, `SpectralPoint.bijective_wireExponent`: the full interval of
