@@ -14,7 +14,7 @@ import CslibFrontier.Crypto.Protocols.McEliece.NiederreiterKEM
 import CslibFrontier.Crypto.Protocols.McEliece.WordEquivalence
 import CslibFrontier.Foundations.FieldTheory.Finite.BinaryField
 import Mathlib.Algebra.Polynomial.SpecificDegree
-import Mathlib.Tactic.NormNum
+import Mathlib.LinearAlgebra.Matrix.GeneralLinearGroup.Card
 
 /-!
 # McEliece and Niederreiter Algebraic Core and OW-CPA Security Tests
@@ -24,7 +24,8 @@ Executable and boundary tests for `CslibFrontier.Crypto.Protocols.McEliece` (alg
 over `ZMod 2` (`t = 1`), covering masked orthogonality, completeness, beyond-radius coset
 collision/mis-decryption, singular-scrambler collisions, `hamming7Code` / `hamming7WordParams`
 instantiations, constant-parameter OW-CPA falsification (`not_wordMcElieceOWCPA_hamming7`,
-`not_wordNiederreiterOWCPA_hamming7`), and weight-`> t` sampler-support exclusion.
+`not_wordNiederreiterOWCPA_hamming7`), fail-closed zero-fuel and dimension-dependent uniform-cap
+sampler/key-generation witnesses, and weight-`> t` sampler-support exclusion.
 -/
 
 public section
@@ -384,6 +385,126 @@ example :
   have hwt := hammingNorm_eq_of_mem_uniformWeightVecPMF (by decide : 1 ≤ 7)
     ((PMF.mem_support_iff _ _).mpr h0)
   exact (by decide : hammingNorm (![1, 1, 0, 0, 0, 0, 0] : Fin 7 → ZMod 2) ≠ 1) hwt
+
+private theorem card_gl_zmod2 (k : ℕ) :
+    Fintype.card (GL (Fin k) (ZMod 2)) = ∏ i : Fin k, (2 ^ k - 2 ^ (i : ℕ)) := by
+  classical
+  rw [← Nat.card_eq_fintype_card, Matrix.card_GL_field]
+  simp [ZMod.card]
+
+-- Negative boundary 4: zero-fuel `sampleGLBits`, `samplePermList`, `mcElieceWordKeyGen`, and
+-- `niederreiterWordKeyGen` fail closed to `none` (never emitting unmasked identity keys), and
+-- `decrypt none` always rejects.
+private example :
+    ProbComp.eval (sampleGLBits 4 0) = PMF.pure none ∧
+    some (permMatBits 4 (List.range 4)) ∉ (ProbComp.eval (sampleGLBits 4 0)).support ∧
+    ProbComp.eval (samplePermList 7 0) = PMF.pure none ∧
+    some (List.range 7) ∉ (ProbComp.eval (samplePermList 7 0)).support ∧
+    ProbComp.eval (mcElieceWordKeyGen hamming7WordParams 0) = PMF.pure none ∧
+    ProbComp.eval (niederreiterWordKeyGen hamming7WordParams 0) = PMF.pure none ∧
+    (mcElieceWordPKE hamming7WordParams 0).decrypt none [] = none ∧
+    (niederreiterWordPKE hamming7WordParams 0).decrypt none [] = none := by
+  refine ⟨sampleGLBits_zero 4, ?_, samplePermList_zero_of_pos (by decide), ?_,
+    mcElieceWordKeyGen_zero hamming7WordParams, niederreiterWordKeyGen_zero hamming7WordParams,
+    rfl, rfl⟩
+  · simp
+  · rw [samplePermList_zero_of_pos (by decide)]; simp
+
+-- Negative boundary 5: dimension-dependent identity-key caps strictly beat the old fallback bias
+-- `(2⁻¹) ^ fuel` / `(2⁻¹) ^ (4 * κ)` across `sampleGLBits`, `samplePermList`, `mcElieceWordKeyGen`,
+-- and `niederreiterWordKeyGen`.
+private example :
+    (ProbComp.eval (sampleGLBits 2 1) (some (permMatBits 2 (List.range 2)))).toNNReal <
+      (2⁻¹ : ℝ≥0) ∧
+    (ProbComp.eval (samplePermList 3 1) (some (List.range 3))).toNNReal < (2⁻¹ : ℝ≥0) ∧
+    ((ProbComp.eval (mcElieceWordKeyGen hamming7WordParams 1)).toOuterMeasure
+        {o | ∃ pk sk, o = some (pk, sk) ∧
+          Cslib.BitString.listRow (4 * 4) 0 sk = permMatBits 4 (List.range 4)}).toNNReal <
+        (2⁻¹ : ℝ≥0) ^ (4 * 1) ∧
+    ((ProbComp.eval (niederreiterWordKeyGen hamming7WordParams 1)).toOuterMeasure
+        {o | ∃ pk sk, o = some (pk, sk) ∧
+          Cslib.BitString.listRow (3 * 3) 0 sk = permMatBits 3 (List.range 3)}).toNNReal <
+        (2⁻¹ : ℝ≥0) ^ (4 * 1) := by
+  have hid2 : permMatBits 2 (List.range 2) = matToBits (1 : GL (Fin 2) (ZMod 2)).val := by
+    rw [← matToBits_matFromBits (length_permMatBits 2 (List.range 2)), ← permOfEquiv_one 2,
+      matFromBits_permMatBits]
+    congr 1; ext i j; simp [Equiv.Perm.permMatrix, Matrix.one_apply]
+  have hgl2 :
+      (ProbComp.eval (sampleGLBits 2 1) (some (permMatBits 2 (List.range 2)))).toNNReal < 2⁻¹ := by
+    rw [hid2, eval_sampleGLBits_some_eq 2 1 1]
+    refine (mul_le_of_le_one_left zero_le tsub_le_self).trans_lt ?_
+    rw [card_gl_zmod2 2, show (∏ i : Fin 2, (2 ^ 2 - 2 ^ (i : ℕ))) = 6 by decide]
+    norm_num
+  have hperm3 : (ProbComp.eval (samplePermList 3 1) (some (List.range 3))).toNNReal < 2⁻¹ := by
+    rw [← permOfEquiv_one 3]
+    refine (eval_samplePermList_some_le 3 1 1).trans_lt ?_
+    rw [Fintype.card_perm, Fintype.card_fin, show Nat.factorial 3 = 6 by decide]
+    norm_num
+  have hmc : ((ProbComp.eval (mcElieceWordKeyGen hamming7WordParams 1)).toOuterMeasure
+      {o | ∃ pk sk, o = some (pk, sk) ∧
+        Cslib.BitString.listRow (4 * 4) 0 sk = permMatBits 4 (List.range 4)}).toNNReal <
+      (2⁻¹ : ℝ≥0) ^ (4 * 1) := by
+    refine (toOuterMeasure_mcElieceWordKeyGen_unmasked_scrambler_le hamming7WordParams
+      1).trans_lt ?_
+    change ((Fintype.card (GL (Fin 4) (ZMod 2)) : ℝ≥0))⁻¹ < _
+    rw [card_gl_zmod2 4, show (∏ i : Fin 4, (2 ^ 4 - 2 ^ (i : ℕ))) = 20160 by decide]
+    norm_num
+  have hnied : ((ProbComp.eval (niederreiterWordKeyGen hamming7WordParams 1)).toOuterMeasure
+      {o | ∃ pk sk, o = some (pk, sk) ∧
+        Cslib.BitString.listRow (3 * 3) 0 sk = permMatBits 3 (List.range 3)}).toNNReal <
+      (2⁻¹ : ℝ≥0) ^ (4 * 1) := by
+    refine (toOuterMeasure_niederreiterWordKeyGen_unmasked_scrambler_le hamming7WordParams
+      1).trans_lt ?_
+    change ((Fintype.card (GL (Fin 3) (ZMod 2)) : ℝ≥0))⁻¹ < _
+    rw [card_gl_zmod2 3, show (∏ i : Fin 3, (2 ^ 3 - 2 ^ (i : ℕ))) = 168 by decide]
+    norm_num
+  exact ⟨hgl2, hperm3, hmc, hnied⟩
+
+-- Positive witness: at `κ = 1`, both `mcElieceWordKeyGen` and `niederreiterWordKeyGen` emit
+-- valid key pairs with positive probability (`Pr[none] ≤ 209/256 < 1`), and emitted key pairs
+-- decrypt honestly encrypted messages and weight-1 errors via `mcElieceWordPKE_correct` and
+-- `niederreiterWordPKE_correct`.
+private example :
+    (∃ pk sk, some (pk, sk) ∈ (ProbComp.eval (mcElieceWordKeyGen hamming7WordParams 1)).support ∧
+      ∃ c ∈ (ProbComp.eval ((mcElieceWordPKE hamming7WordParams 1).encrypt (some pk)
+        [true, false, true, true])).support,
+        (mcElieceWordPKE hamming7WordParams 1).decrypt (some sk) c =
+          some [true, false, true, true]) ∧
+    (∃ pk sk, some (pk, sk) ∈
+        (ProbComp.eval (niederreiterWordKeyGen hamming7WordParams 1)).support ∧
+      (niederreiterWordPKE hamming7WordParams 1).decrypt (some sk)
+        (wordHash 3 pk [false, false, false, true, false, false, false]) =
+          some [false, false, false, true, false, false, false]) := by
+  have hlt1 : (3 / 4 : ℝ≥0) ^ (4 * 1) + (2⁻¹ : ℝ≥0) ^ 1 < 1 := by norm_num
+  have hex_some {α : Type} (μ : PMF (Option α)) (h : (μ none).toNNReal < 1) :
+      ∃ a, some a ∈ μ.support := by
+    by_contra hall
+    push Not at hall
+    have hnone : μ none = 1 := by
+      have htsum := μ.tsum_coe
+      rw [tsum_eq_single none fun o ho => by
+        cases o with
+        | none => exact absurd rfl ho
+        | some a => exact (PMF.apply_eq_zero_iff _ _).mpr (hall a)] at htsum
+      exact htsum
+    rw [hnone, ENNReal.toNNReal_one] at h
+    exact lt_irrefl 1 h
+  obtain ⟨⟨pkM, skM⟩, hM⟩ := hex_some _ ((eval_mcElieceWordKeyGen_none_le hamming7WordParams
+    1).trans_lt hlt1)
+  obtain ⟨c, hc⟩ := (ProbComp.eval ((mcElieceWordPKE hamming7WordParams 1).encrypt (some pkM)
+    [true, false, true, true])).support_nonempty
+  have hM_pke : (some pkM, some skM) ∈
+      (ProbComp.eval (mcElieceWordPKE hamming7WordParams 1).keyGen).support := by
+    rw [mcElieceWordPKE, ProbComp.eval_map, PMF.mem_support_map_iff]
+    exact ⟨some (pkM, skM), hM, rfl⟩
+  obtain ⟨⟨pkN, skN⟩, hN⟩ := hex_some _ ((eval_niederreiterWordKeyGen_none_le hamming7WordParams
+    1).trans_lt hlt1)
+  have hN_pke : (some pkN, some skN) ∈
+      (ProbComp.eval (niederreiterWordPKE hamming7WordParams 1).keyGen).support := by
+    rw [niederreiterWordPKE, ProbComp.eval_map, PMF.mem_support_map_iff]
+    exact ⟨some (pkN, skN), hN, rfl⟩
+  exact ⟨⟨pkM, skM, hM, c, hc, mcElieceWordPKE_correct hamming7WordParams 1 hM_pke rfl hc⟩,
+    ⟨pkN, skN, hN, niederreiterWordPKE_correct hamming7WordParams 1 hN_pke rfl (by decide)⟩⟩
 
 end OWCPAWitnesses
 
