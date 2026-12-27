@@ -8,7 +8,6 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Probability.FDivergence
-import CslibFrontier.Probability.PMF.Event
 import CslibFrontier.Probability.PMF.SupportTsum
 public import CslibFrontier.Probability.StatisticalDistance.CloseTo
 import CslibFrontier.Tactic.ENNRealToReal
@@ -43,6 +42,8 @@ divergence* `hockeyStick c p q = ∑' a, (p a - c * q a)` is the total truncated
 * `Cslib.Probability.PMF.hockeyStick_mul_le`: multiplicative triangle inequality across an
   intermediate distribution.
 * `Cslib.Probability.PMF.hockeyStick_bind_pair_le`: adaptive two-stage composition.
+* `Cslib.Probability.PMF.hockeyStick_le_of_one_sub_mul_le`: mixture / conditioning transfer
+  under pointwise `(1 - δ) * p₀ ≤ p` and `(1 - δ) * q₀ ≤ q`.
 * `Cslib.Probability.exists_weight_between_tsum_eq`,
   `Cslib.Probability.PMF.exists_subprob_of_hockeyStick_le`,
   `Cslib.Probability.PMF.exists_subprob_of_hockeyStick_le_eq`: mass-matching interpolation between
@@ -368,6 +369,36 @@ theorem hockeyStick_mul_le (c₁ c₂ : ℝ≥0∞) (p q r : PMF α) :
     _ ≤ c₁ * (c₂ * r a + (q a - c₂ * r a)) + (p a - c₁ * q a) := by
         gcongr; exact le_add_tsub
     _ = c₁ * c₂ * r a + ((p a - c₁ * q a) + c₁ * (q a - c₂ * r a)) := by ring
+
+/-- **Mixture / conditioning transfer for hockey-stick divergence**: if `(1 - δ) * p₀ ≤ p` and
+`(1 - δ) * q₀ ≤ q` pointwise, then
+`hockeyStick c p q ≤ δ + (1 - δ) * hockeyStick c p₀ q₀`. -/
+theorem hockeyStick_le_of_one_sub_mul_le (c δ : ℝ≥0∞) {p q p₀ q₀ : PMF α}
+    (hp : ∀ a, (1 - δ) * p₀ a ≤ p a) (hq : ∀ a, (1 - δ) * q₀ a ≤ q a) :
+    hockeyStick c p q ≤ δ + (1 - δ) * hockeyStick c p₀ q₀ := by
+  have hrem : ∑' a, (p a - (1 - δ) * p₀ a) ≤ δ := by
+    have hsum : ∑' a, (p a - (1 - δ) * p₀ a) + (1 - δ) = 1 := by
+      calc ∑' a, (p a - (1 - δ) * p₀ a) + (1 - δ)
+          = ∑' a, (p a - (1 - δ) * p₀ a) + ∑' a, (1 - δ) * p₀ a := by
+            rw [ENNReal.tsum_mul_left, p₀.tsum_coe, mul_one]
+        _ = ∑' a, ((p a - (1 - δ) * p₀ a) + (1 - δ) * p₀ a) := tsum_add.symm
+        _ = ∑' a, p a := tsum_congr fun a => tsub_add_cancel_of_le (hp a)
+        _ = 1 := p.tsum_coe
+    have hfin : (1 - δ : ℝ≥0∞) ≠ ⊤ := ne_top_of_le_ne_top ENNReal.one_ne_top tsub_le_self
+    exact (ENNReal.add_le_add_iff_right hfin).mp (hsum.trans_le le_add_tsub)
+  calc hockeyStick c p q
+      ≤ ∑' a, ((p a - (1 - δ) * p₀ a) + (1 - δ) * (p₀ a - c * q₀ a)) := by
+        refine tsum_le_tsum fun a => tsub_le_iff_left.mpr ?_
+        calc p a = (p a - (1 - δ) * p₀ a) + (1 - δ) * p₀ a := (tsub_add_cancel_of_le (hp a)).symm
+          _ ≤ (p a - (1 - δ) * p₀ a) + (1 - δ) * (c * q₀ a + (p₀ a - c * q₀ a)) := by
+              gcongr; exact le_add_tsub
+          _ = c * ((1 - δ) * q₀ a) +
+                ((p a - (1 - δ) * p₀ a) + (1 - δ) * (p₀ a - c * q₀ a)) := by ring
+          _ ≤ c * q a + ((p a - (1 - δ) * p₀ a) + (1 - δ) * (p₀ a - c * q₀ a)) := by
+              gcongr; exact hq a
+    _ = ∑' a, (p a - (1 - δ) * p₀ a) + (1 - δ) * hockeyStick c p₀ q₀ := by
+        rw [tsum_add, ENNReal.tsum_mul_left, hockeyStick]
+    _ ≤ δ + (1 - δ) * hockeyStick c p₀ q₀ := add_le_add hrem le_rfl
 
 /-- **Adaptive two-stage composition** for hockey-stick divergence: if `K a` and `L a` have
 hockey-stick divergence at most `δ₂` at factor `c₂` for every `a ∈ p.support`, the joint pairs

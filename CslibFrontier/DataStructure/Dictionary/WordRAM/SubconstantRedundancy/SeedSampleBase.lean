@@ -32,8 +32,9 @@ Section 5.5, Algorithm 4, `arXiv:2310.20536v1`, PDF p. 34 / printed p. 33). Prov
 2. **Bitstream bucket-count array subroutines**: defines the `5`-word `BucketCntEnv`
    (`WordEncoding` via `word_enc_structure`), `BucketCntValid`, the `7`-word `BucketRangeEnv`
    (`word_enc_structure`), and parameter-free (`¬ReadsWidth`) `zeroBucketLoopProg`
-   (`O(numBuckets)`) and `checkBucketRangeLoopProg` (`O(numBuckets)`) with `Realizes .exact`
-   certificates and execution/framing specifications.
+   (`O(numBuckets)`) and `checkBucketRangeLoopProg` (`O(numBuckets)`) with
+   `RealizesBounded .exact` and `Realizes .exact` certificates and execution/framing
+   specifications.
 
 3. **Shared rejection-sampler lifting (`seedSample_rejectionLoop`)**: factors the level- and
    checker-generic `sampleBitsLoop` + deterministic checker + `rejectionLoopCode` lifting used by
@@ -56,8 +57,10 @@ Section 5.5, Algorithm 4, `arXiv:2310.20536v1`, PDF p. 34 / printed p. 33). Prov
   good-seed density `≥ 1 / 2` and exact uniform `NodeSeed` law.
 * `readBitsAt_congr_single_bits`, `extractRouterSeed_congr_bits`, `extractNodeSeed_congr_bits`:
   bit-level extractor congruences.
-* `realizes_zeroBucketLoop`, `zeroBucketLoop_spec`, `realizes_checkBucketRangeLoop`,
-  `checkBucketRangeLoop_spec`: `Realizes .exact` and framed execution specs for the bucket loops.
+* `realizesBounded_zeroBucketLoop`, `realizes_zeroBucketLoop`, `zeroBucketLoop_spec`,
+  `realizesBounded_checkBucketRangeLoop`, `realizes_checkBucketRangeLoop`,
+  `checkBucketRangeLoop_spec`: `RealizesBounded .exact`, `Realizes .exact`, and framed execution
+  specs for the bucket loops.
 * `seedSample_rejectionLoop`: generic `rejectionLoopCode` lifting for `sampleBitsLoop` +
   deterministic `IsGoodNodeSeed` checker pairs.
 * `routerTrinomialStep_le_idComp`: child-router trinomial step bound at `1 ≤ ℓ < P.depth`.
@@ -298,12 +301,12 @@ private def zeroBucketStepProg : BucketCntEnv × ℕ → Memory.Prog ℕ
 private def ZeroBucketStepPre (w : ℕ) : BucketCntEnv × ℕ → Memory.State → Prop
   | (e, b), s => ∃ totalBits, BucketCntValid w totalBits e s ∧ b < e.numBuckets
 
-private theorem realizes_zeroBucketStep :
-    Realizes .exact zeroBucketStepProg
+private theorem realizesBounded_zeroBucketStep :
+    RealizesBounded .exact zeroBucketStepProg
       (WordEncoding.encode (α := BucketCntEnv × ℕ))
       (WordEncoding.encode (α := ℕ))
       ZeroBucketStepPre (fun _ _ => 0) := by
-  have hw0 := realizes_writeBitsAtGen
+  have hw0 := realizesBounded_writeBitsAtGen
   realize
   all_goals (
     rcases d with ⟨e, b⟩
@@ -373,18 +376,27 @@ private theorem zeroBucketLoop_iter_spec {w totalBits b fuel : ℕ} {e : BucketC
         exact hbits off width hob)
     fun _ _ ⟨_, hsfr, hswf, hzero, hbits⟩ _ => ⟨hsfr, hswf, hzero, hbits⟩
 
+/-- Parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`zeroBucketLoopProg`. -/
+theorem realizesBounded_zeroBucketLoop :
+    RealizesBounded .exact zeroBucketLoopProg
+      (WordEncoding.encode (α := (BucketCntEnv × ℕ) × ℕ))
+      (WordEncoding.encode (α := ℕ))
+      ZeroBucketLoopPre (fun _ _ => 0) :=
+  (RealizesBounded.iterate₀ (WordEncoding.encode (α := BucketCntEnv))
+    (WordEncoding.encode (α := ℕ)) realizesBounded_zeroBucketStep fun _ _ => by
+      dsimp only [zeroBucketStepProg]
+      prog_cost [memoryCost_writeBitsAtGenProg]).consequence
+    (fun _ ⟨⟨_, _⟩, _⟩ _ _ hwf ⟨_, hv, hbl⟩ => (zeroBucketLoop_iter_spec hv hwf hbl).1)
+    fun _ _ => le_rfl
+
 /-- Parameter-free `Realizes .exact` certificate for `zeroBucketLoopProg`. -/
 theorem realizes_zeroBucketLoop :
     Realizes .exact zeroBucketLoopProg
       (WordEncoding.encode (α := (BucketCntEnv × ℕ) × ℕ))
       (WordEncoding.encode (α := ℕ))
       ZeroBucketLoopPre (fun _ _ => 0) :=
-  (Realizes.iterate₀ (WordEncoding.encode (α := BucketCntEnv))
-    (WordEncoding.encode (α := ℕ)) realizes_zeroBucketStep fun _ _ => by
-      dsimp only [zeroBucketStepProg]
-      prog_cost [memoryCost_writeBitsAtGenProg]).consequence
-    (fun _ ⟨⟨_, _⟩, _⟩ _ _ hwf ⟨_, hv, hbl⟩ => (zeroBucketLoop_iter_spec hv hwf hbl).1)
-    fun _ _ => le_rfl
+  realizesBounded_zeroBucketLoop.toRealizes
 
 /-- Specification for `zeroBucketLoopProg ((e, 0), e.numBuckets)`. -/
 theorem zeroBucketLoop_spec {w totalBits : ℕ} {e : BucketCntEnv} {s₀ : Memory.State}
@@ -432,12 +444,12 @@ private def checkBucketStepProg : BucketRangeEnv × (ℕ × ℕ) → Memory.Prog
 private def CheckBucketStepPre (w : ℕ) : BucketRangeEnv × (ℕ × ℕ) → Memory.State → Prop
   | (r, (b, _)), s => ∃ totalBits, BucketCntValid w totalBits r.cnt s ∧ b < r.cnt.numBuckets
 
-private theorem realizes_checkBucketStep :
-    Realizes .exact checkBucketStepProg
+private theorem realizesBounded_checkBucketStep :
+    RealizesBounded .exact checkBucketStepProg
       (WordEncoding.encode (α := BucketRangeEnv × (ℕ × ℕ)))
       (WordEncoding.encode (α := ℕ × ℕ))
       CheckBucketStepPre (fun _ _ => 0) := by
-  have hr := realizes_readBitsAtGen
+  have hr := realizesBounded_readBitsAtGen
   realize
   all_goals (
     rcases d with ⟨r, ⟨b, ok⟩⟩
@@ -509,18 +521,27 @@ private theorem checkBucketRangeLoop_iter_spec {w totalBits b ok fuel : ℕ}
               absurd (h (b + k) (Nat.le_add_right _ _) (Nat.lt_succ_self _)) hrg⟩⟩)
     fun _ _ ⟨hs_eq, _, h01, hiff⟩ _ => ⟨hs_eq, h01, hiff⟩
 
+/-- Parameter-free frontier-bounded `RealizesBounded .exact` certificate for
+`checkBucketRangeLoopProg`. -/
+theorem realizesBounded_checkBucketRangeLoop :
+    RealizesBounded .exact checkBucketRangeLoopProg
+      (WordEncoding.encode (α := (BucketRangeEnv × (ℕ × ℕ)) × ℕ))
+      (WordEncoding.encode (α := ℕ × ℕ))
+      CheckBucketLoopPre (fun _ _ => 0) :=
+  (RealizesBounded.iterate₀ (WordEncoding.encode (α := BucketRangeEnv))
+    (WordEncoding.encode (α := ℕ × ℕ)) realizesBounded_checkBucketStep fun ⟨r, _⟩ s => by
+      dsimp only [checkBucketStepProg]
+      prog_cost [memoryCost_readBitsAtGenProg]).consequence
+    (fun _ ⟨⟨_, _⟩, _⟩ _ _ _ ⟨_, hv, hbl⟩ => (checkBucketRangeLoop_iter_spec hv hbl).1)
+    fun _ _ => le_rfl
+
 /-- Parameter-free `Realizes .exact` certificate for `checkBucketRangeLoopProg`. -/
 theorem realizes_checkBucketRangeLoop :
     Realizes .exact checkBucketRangeLoopProg
       (WordEncoding.encode (α := (BucketRangeEnv × (ℕ × ℕ)) × ℕ))
       (WordEncoding.encode (α := ℕ × ℕ))
       CheckBucketLoopPre (fun _ _ => 0) :=
-  (Realizes.iterate₀ (WordEncoding.encode (α := BucketRangeEnv))
-    (WordEncoding.encode (α := ℕ × ℕ)) realizes_checkBucketStep fun ⟨r, _⟩ s => by
-      dsimp only [checkBucketStepProg]
-      prog_cost [memoryCost_readBitsAtGenProg]).consequence
-    (fun _ ⟨⟨_, _⟩, _⟩ _ _ _ ⟨_, hv, hbl⟩ => (checkBucketRangeLoop_iter_spec hv hbl).1)
-    fun _ _ => le_rfl
+  realizesBounded_checkBucketRangeLoop.toRealizes
 
 /-- Specification for `checkBucketRangeLoopProg ((r, (0, 1)), r.cnt.numBuckets)`. -/
 theorem checkBucketRangeLoop_spec {w totalBits : ℕ} {r : BucketRangeEnv} {s₀ : Memory.State}
