@@ -31,8 +31,9 @@ counterexample covers every `d`.
 
 This channel violates `𝒫₁` and `𝒫₂`, two of the P-channel conditions that the source assumes
 throughout §4, so the hypotheses of the printed Remark 4.1 are not met, and this file does not
-refute Remark 4.1 for P-channels; whether the remark holds for P-channels whose relation depends on
-time remains open here.
+refute Remark 4.1 for P-channels. The module ChannelSynchronizationPChannel refutes it for
+P-channels with a different channel
+(`Channel.exists_isPChannel_not_isAdmissibleFor_of_isRightDecodable`).
 
 ## Main definitions
 
