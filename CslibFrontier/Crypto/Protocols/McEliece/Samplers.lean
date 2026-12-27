@@ -19,7 +19,6 @@ import CslibFrontier.Crypto.Game.CloseTo.UntilBad
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.PMF.Filter
-import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.PMF.NonsingularMatrix
 import CslibFrontier.Probability.PMF.Pointwise
 import CslibFrontier.Probability.PMF.UniformSubset
