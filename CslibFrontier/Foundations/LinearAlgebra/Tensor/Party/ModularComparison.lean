@@ -73,7 +73,7 @@ namespace Cslib
 
 /-- A rational number has *dyadic height at most `h`* if its denominator divides `2 ^ h` and its
 absolute value is at most `2 ^ h` [OpenAI2026ArithmeticTensorGeometry, §5.1]. -/
-def IsDyadicOfHeight (h : ℕ) (q : ℚ) : Prop :=
+@[expose] def IsDyadicOfHeight (h : ℕ) (q : ℚ) : Prop :=
   (∃ z : ℤ, q * 2 ^ h = z) ∧ |q| ≤ 2 ^ h
 
 namespace PartyTensor
@@ -83,7 +83,7 @@ open Finset
 variable {I : Type} [Fintype I] [DecidableEq I]
 
 /-- Every entry of the local matrices of `f` has dyadic height at most `h`. -/
-def LocalMap.IsDyadicOfHeight {X Y : I → Type} (h : ℕ) (f : LocalMap ℚ X Y) : Prop :=
+@[expose] def LocalMap.IsDyadicOfHeight {X Y : I → Type} (h : ℕ) (f : LocalMap ℚ X Y) : Prop :=
   ∀ p y x, Cslib.IsDyadicOfHeight h (f.matrix p y x)
 
 /-- A *modular approximation* of `X ^ n` at accuracy rate `c` and height `h`: a restriction of
@@ -108,7 +108,7 @@ structure ModularApprox (X Y : PartyTensor ℚ I) (n c h : ℕ) where
 modularly below `Y` if for every `ε > 0` and every positive integer `c` there is a height
 constant `H` such that all sufficiently large `n` admit a modular approximation of `X ^ n` at
 accuracy rate `c` and height `H n` from at most `2 ^ (ε n)` copies of `Y ^ n`. -/
-def ModularLe (X Y : PartyTensor ℚ I) : Prop :=
+@[expose] def ModularLe (X Y : PartyTensor ℚ I) : Prop :=
   ∀ ε : ℝ, 0 < ε → ∀ c : ℕ, 0 < c → ∃ H : ℕ, ∀ᶠ n in Filter.atTop,
     ∃ A : ModularApprox X Y n c (H * n), (A.copies : ℝ) ≤ 2 ^ (ε * n)
 
@@ -125,6 +125,18 @@ theorem LocalMap.abs_eval_le {K : Type*} [CommRing K] [LinearOrder K] [IsStrictO
           (by rw [prod_const, card_univ])) (ht x) (abs_nonneg _) (pow_nonneg ha0 _)
     _ = _ := by rw [sum_const, card_univ, nsmul_eq_mul]
 
+/-- The labels of `m` copies of `Y ^ n`: `m ^ |I|` times the `n`-th power of the number of labels
+of `Y`. -/
+theorem card_index_unit_mul_pow {K : Type*} [CommSemiring K] (m n : ℕ) (Y : PartyTensor K I) :
+    Fintype.card (∀ p, (unit K I m * Y ^ n).Index p) =
+      m ^ Fintype.card I * Fintype.card (∀ p, Y.Index p) ^ n := by
+  have hp (p : I) : Fintype.card ((unit K I m * Y ^ n).Index p) =
+      m * Fintype.card (Y.Index p) ^ n := by
+    change Fintype.card (Fin m × (Fin n → Y.Index p)) = _
+    rw [Fintype.card_prod, Fintype.card_fin, Fintype.card_fun, Fintype.card_fin]
+  rw [Fintype.card_pi, Fintype.card_pi, prod_congr rfl fun p _ => hp p, prod_mul_distrib,
+    prod_const, card_univ, prod_pow]
+
 /-- The entries of a modular approximation are at most
 `copies ^ |I| * N ^ n * (2 ^ h) ^ |I| * B ^ n` in absolute value, where `Y` has `N` entries, all at
 most `B` in absolute value. -/
@@ -134,14 +146,7 @@ theorem ModularApprox.abs_eval_le {X Y : PartyTensor ℚ I} {n c h : ℕ}
     |A.map.eval (unit ℚ I A.copies * Y ^ n).entry x| ≤
       A.copies ^ Fintype.card I * Fintype.card (∀ p, Y.Index p) ^ n *
         ((2 ^ h) ^ Fintype.card I * B ^ n) := by
-  have hcard : Fintype.card (∀ p, (unit ℚ I A.copies * Y ^ n).Index p) =
-      A.copies ^ Fintype.card I * Fintype.card (∀ p, Y.Index p) ^ n := by
-    have hp (p : I) : Fintype.card ((unit ℚ I A.copies * Y ^ n).Index p) =
-        A.copies * Fintype.card (Y.Index p) ^ n := by
-      change Fintype.card (Fin A.copies × (Fin n → Y.Index p)) = _
-      rw [Fintype.card_prod, Fintype.card_fin, Fintype.card_fun, Fintype.card_fin]
-    rw [Fintype.card_pi, Fintype.card_pi, prod_congr rfl fun p _ => hp p, prod_mul_distrib,
-      prod_const, card_univ, prod_pow]
+  have hcard := card_index_unit_mul_pow (K := ℚ) A.copies n Y
   have := LocalMap.abs_eval_le A.map (a := 2 ^ h) (b := B ^ n)
     (t := (unit ℚ I A.copies * Y ^ n).entry) (by positivity)
     (fun p y x => (A.isDyadicOfHeight p y x).2) (fun z => ?_) x
