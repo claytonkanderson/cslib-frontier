@@ -863,7 +863,7 @@ theorem mem_accepts_editDFA_of {K : Finset (List α)} {u w : WordSchema α}
 /-- **[JurgensenKonstantinidis1997, Theorem 4.2, p. 535], for `η = *`.** For every SID channel
 `sid bs` and every finite `K`, `K` is `(sid bs, *)`-correcting exactly when it is uniquely
 decodable and every accepted run of the joint automaton `SIDDecide.editDFA K bs` consumes the same
-input word on both sides. -/
+input word on both sides. This reduction is original; the chapter only cites [70]. -/
 theorem isCorrecting_sid_iff_editDFA (bs : List SIDBound) (K : Finset (List α)) :
     (sid bs).IsCorrecting (K : Set (List α)) ↔ IsUniquelyDecodable (K : Set (List α)) ∧
       ∀ z ∈ (editDFA K bs).accepts, z.filterMap out₁ = z.filterMap out₂ := by

@@ -53,6 +53,6 @@ register_result "sid-channel-correcting-decidable" where
     of the two inputs is left to the delay argument. Corollaries: the substitution-only \
     automaton of Channel.isCorrecting_sid_iff (no alphabet retraction, a synchronous product), \
     and two negative checks of the model: 11 is not an output of substitution 1 2 on 00, and \
-    000 is not an output of insertion 1 2 on 0. Not covered: η = ω (not attempted) and η ∈ {−ω, \
-    ζ} (not in the channel model of Channels.lean). The decision procedure is far from \
-    efficient (it enumerates all short runs)."
+    000 is not an output of insertion 1 2 on 0. Theorem 4.2 as printed is stated only for η = \
+    *, so it is fully covered within the channel model; η = ω, −ω or ζ would go beyond the \
+    source. The decision procedure is far from efficient (it enumerates all short runs)."
