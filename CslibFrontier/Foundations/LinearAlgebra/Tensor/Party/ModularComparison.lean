@@ -5,6 +5,7 @@ Authors: Christian Reitwiessner
 -/
 
 module
+-- upstream: candidate
 
 public import CslibFrontier.Foundations.LinearAlgebra.Tensor.Party.MatrixRank
 public import Mathlib.Analysis.SpecialFunctions.Pow.Real
