@@ -519,6 +519,90 @@ class MainTests(unittest.TestCase):
                 c.main(["--check-gap-ratchet", "--scan-output", str(scan_file)])
         self.assertEqual(raised.exception.code, 2)
 
+    def test_scoped_scan_output_skips_elsewhere_and_fails_closed(self) -> None:
+        scoped_file = self.baseline.parent / "scoped_reductions.jsonl"
+        schnorr_rows = [
+            line for line in OUTPUT.splitlines()
+            if '"CslibFrontier.Crypto.Schnorr"' in line
+        ]
+        skipped_via_row = json.dumps({
+            "v": VIA_REDUCTION,
+            "p": [],
+            "at": "",
+            "vm": [],
+            "em": "",
+            "missing": [],
+            "refs": [],
+            "defs": [],
+            "cdefs": [],
+            "skipped": True,
+        })
+        scoped_file.write_text(
+            "\n".join([*schnorr_rows, skipped_via_row]) + "\n"
+            + json.dumps({
+                "theorems": 2,
+                "modules": 1,
+                "missing": [],
+                "scoped": True,
+                "scope_modules": ["CslibFrontier.Crypto.Schnorr"],
+            }) + "\n",
+            encoding="utf-8",
+        )
+        # Baseline includes untouched SIGNATURE_PATH and GARBLING_PATH (`via_certified_program`
+        # marked `skipped`) entries: scoped scan must not mark them stale or invalid, while still
+        # enforcing Schnorr.
+        baseline_with_via = {**BASELINE, VIA_REDUCTION: VIA_ENTRY}
+        with mock.patch.object(c, "scan", side_effect=AssertionError("Lean scan must not run")):
+            code, out, err = self.run_main(baseline_with_via, "--scan-output", str(scoped_file))
+        self.assertEqual((code, err), (0, ""))
+        self.assertNotIn("Not enforced", out)
+
+        # A `via_certified_program` entry whose check row is omitted altogether still fails closed,
+        # and a `skipped` verdict fails closed if its module is ever compared in scope.
+        omitted_via_file = self.baseline.parent / "scoped_omitted_via.jsonl"
+        omitted_via_file.write_text(
+            "\n".join(schnorr_rows) + "\n"
+            + json.dumps({
+                "theorems": 2,
+                "modules": 1,
+                "missing": [],
+                "scoped": True,
+                "scope_modules": ["CslibFrontier.Crypto.Schnorr"],
+            }) + "\n",
+            encoding="utf-8",
+        )
+        with mock.patch.object(c, "scan", side_effect=AssertionError("Lean scan must not run")):
+            code, _, err = self.run_main(
+                baseline_with_via, "--scan-output", str(omitted_via_file)
+            )
+        self.assertEqual(code, 1)
+        self.assertIn("the Lean pass did not verify it", err)
+
+        skipped_reductions, skipped_checks = c.load_scan_output(scoped_file)
+        in_scope_skipped = c.compare(
+            skipped_reductions, baseline_with_via, {GARBLING_PATH}, skipped_checks
+        )
+        self.assertEqual(len(in_scope_skipped.invalid), 1)
+        self.assertIn("the Lean pass did not verify it", in_scope_skipped.invalid[0][2])
+
+        with mock.patch.object(c, "scan", side_effect=AssertionError("Lean scan must not run")):
+            code, _, err = self.run_main({EXEMPT: BASELINE[EXEMPT]}, "--scan-output", str(scoped_file))
+        self.assertEqual(code, 1)
+        self.assertIn(UNCERTIFIED, err)
+
+        for extra in (("--all",), ("--report",), ("--list",), ("--update-baseline",)):
+            with mock.patch.object(c, "scan", side_effect=AssertionError("Lean scan must not run")), \
+                    self.assertRaises(SystemExit) as raised:
+                self.run_main(baseline_with_via, *extra, "--scan-output", str(scoped_file))
+            self.assertIn("whole-library", str(raised.exception.code))
+
+        with mock.patch.object(c, "scan", side_effect=AssertionError("Lean scan must not run")), \
+                mock.patch.object(c.csp.cer, "touched_modules",
+                                  return_value={SCHNORR_PATH, SIGNATURE_PATH}), \
+                self.assertRaises(SystemExit) as raised:
+            self.run_main(baseline_with_via, "--scan-output", str(scoped_file))
+        self.assertIn("omits 1 changed module(s)", str(raised.exception.code))
+
     def test_pull_request_mode_reports_untouched_modules(self) -> None:
         code, out, err = self.run_main({UNCERTIFIED: BASELINE[UNCERTIFIED]})
         self.assertEqual(code, 0)
@@ -1120,9 +1204,13 @@ class CompiledFixtureTests(unittest.TestCase):
         bundle = root / "reductions.jsonl"
         subprocess.run([*cmd, "--bundle", str(root / "premises.jsonl"), "-", str(bundle)],
                        cwd=c.ROOT, input=stdin, capture_output=True, text=True, check=True)
+        cls.build = root / "build"
+        cls.module_names = [module for module, _ in modules]
+        cls.scoped_map = scoped
         cls.bundled = bundle.read_text(encoding="utf-8")
         cls.standalone = out
         reductions, cls.summary = c.parse(out)
+        cls.raw_reductions = reductions
         cls.reductions = {name.removeprefix(PREFIX): r for name, r in reductions.items()}
         # One verdict per request, in order; most share a reduction, so `parse_checks` would
         # keep only the last.
@@ -1305,6 +1393,91 @@ class CompiledFixtureTests(unittest.TestCase):
         self.assertEqual(verdict.certified_definitions, (PREFIX + "certifiedOther",))
         self.assertEqual(self.verdicts["scoped"].definitions,
                          ((PREFIX + "wrappedStep", CONSUMERS_PATH),))
+
+    def test_scoped_mode_on_compiled_fixture(self) -> None:
+        cmd = c.csp.security_premises_command(c.ROOT, str(self.build))
+        req_valid = via_request(VIA_REQUESTS["valid"])
+        req_scoped = self.scoped_map["scoped"]
+        req_renamed = via_request(VIA_REQUESTS["renamed"])
+        req_missing_consumer = self.scoped_map["missing consumer"]
+
+        # Empty scope with all-present `via` entries: 0 scanned modules, 0 reductions, and each
+        # out-of-scope `via` request emits a lightweight `skipped=True` marker row.
+        stdin_clean_empty = "\n".join([
+            *self.module_names, req_valid, req_scoped, "scope_mode\t1",
+        ]) + "\n"
+        out_clean_empty = subprocess.run(
+            [*cmd, "--reductions"], cwd=c.ROOT, input=stdin_clean_empty,
+            capture_output=True, text=True, check=True,
+        ).stdout
+        red_clean, sum_clean = c.parse(out_clean_empty)
+        self.assertEqual(red_clean, {})
+        self.assertEqual(sum_clean["modules"], 0)
+        self.assertEqual(sum_clean["scoped"], True)
+        self.assertEqual(sum_clean["scope_modules"], [])
+        clean_rows = [json.loads(line) for line in out_clean_empty.splitlines() if '"v"' in line]
+        self.assertEqual(len(clean_rows), 2)
+        self.assertTrue(all(r.get("skipped") is True for r in clean_rows))
+
+        # Empty scope with a broken `via` request (missing declaration): the broken entry is
+        # activated (including its reduction module so `stale` parity holds) and reports its exact
+        # missing declaration.
+        stdin_empty = "\n".join([
+            *self.module_names, req_renamed, "scope_mode\t1",
+        ]) + "\n"
+        out_empty = subprocess.run(
+            [*cmd, "--reductions"], cwd=c.ROOT, input=stdin_empty,
+            capture_output=True, text=True, check=True,
+        ).stdout
+        red_empty, sum_empty = c.parse(out_empty)
+        self.assertIn(PREFIX + "typedStep", red_empty)
+        self.assertEqual(sum_empty["scoped"], True)
+        self.assertEqual(sum_empty["scope_modules"], [])
+        checks_empty = c.parse_checks(out_empty)
+        self.assertEqual(checks_empty[PREFIX + "typedStep"], self.verdicts["renamed"])
+        self.assertFalse(checks_empty[PREFIX + "typedStep"].skipped)
+
+        # Missing pinned consumer on an instance-scoped request must also fail on empty scope.
+        stdin_miss_c = "\n".join([
+            *self.module_names, req_missing_consumer, "scope_mode\t1",
+        ]) + "\n"
+        out_miss_c = subprocess.run(
+            [*cmd, "--reductions"], cwd=c.ROOT, input=stdin_miss_c,
+            capture_output=True, text=True, check=True,
+        ).stdout
+        checks_miss_c = c.parse_checks(out_miss_c)
+        self.assertEqual(checks_miss_c[PREFIX + "typedStep"], self.verdicts["missing consumer"])
+        self.assertFalse(checks_miss_c[PREFIX + "typedStep"].skipped)
+
+        # Scope on Consumers module: reverse-import closure activates the instance-scoped `via`
+        # request and produces the exact same referrers, definitions, and problems as unscoped.
+        stdin_consumers = "\n".join([
+            *self.module_names, req_scoped, "scope_mode\t1", f"scope\t{CONSUMERS_MODULE}",
+        ]) + "\n"
+        out_consumers = subprocess.run(
+            [*cmd, "--reductions"], cwd=c.ROOT, input=stdin_consumers,
+            capture_output=True, text=True, check=True,
+        ).stdout
+        checks_consumers = c.parse_checks(out_consumers)
+        self.assertEqual(checks_consumers[PREFIX + "typedStep"], self.verdicts["scoped"])
+        self.assertFalse(checks_consumers[PREFIX + "typedStep"].skipped)
+
+        # Scope on Fixture module via `--bundle`: all Fixture reductions match unscoped.
+        with tempfile.TemporaryDirectory() as tmp:
+            p_out = pathlib.Path(tmp) / "premises.jsonl"
+            r_out = pathlib.Path(tmp) / "reductions.jsonl"
+            stdin_fix = "\n".join([
+                *self.module_names, req_scoped, "scope_mode\t1", f"scope\t{FIXTURE_MODULE}",
+            ]) + "\n"
+            subprocess.run(
+                [*cmd, "--bundle", str(p_out), "-", str(r_out)],
+                cwd=c.ROOT, input=stdin_fix, capture_output=True, text=True, check=True,
+            )
+            red_fix, checks_fix, sum_fix = c._load_scan_output_with_summary(r_out)
+            self.assertEqual(sum_fix["scoped"], True)
+            self.assertEqual(sum_fix["scope_modules"], [FIXTURE_MODULE])
+            self.assertEqual(red_fix, self.raw_reductions)
+            self.assertEqual(checks_fix[PREFIX + "typedStep"], self.verdicts["scoped"])
 
     def _run_match_congr_fixture(self, consumer_src: str) -> tuple[
         list[bytes], c.ViaVerdict, dict[str, c.csp.Hit], dict, dict
