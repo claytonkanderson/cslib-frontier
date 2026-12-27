@@ -28,9 +28,9 @@ the bound only for `R ≤ s`, where the truncation does not matter.
 
 ## Main results
 
-* `Cslib.ForMathlib.Matrix.det_add_eq_sum_piecewise`,
-  `Cslib.ForMathlib.Matrix.det_piecewise_eq_zero_of_rank_lt`: the row expansion of `det (A + B)`
-  and the vanishing of its terms with more rows from `A` than the rank of `A`.
+* `Cslib.ForMathlib.Matrix.det_piecewise_eq_zero_of_rank_lt`: a term of the row expansion of
+  `det (A + B)` (`Cslib.ForMathlib.Matrix.det_add_eq_sum_piecewise`) vanishes when it takes more
+  rows from `A` than the rank of `A`.
 * `Cslib.ForMathlib.Matrix.pow_dvd_det_add_smul`: for integer matrices `Z` and `G` and an integer
   `a`, if `Z` has rank at most `R` over a field of characteristic zero, then `a ^ (s - R)` divides
   `det (Z + a • G)`.

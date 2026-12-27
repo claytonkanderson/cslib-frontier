@@ -16,6 +16,8 @@ import CslibFrontier.Foundations.LinearAlgebra.Matrix.Rank
 import Mathlib.Algebra.Order.BigOperators.Ring.Finset
 import Mathlib.Analysis.SpecialFunctions.Log.Base
 import Mathlib.Order.Filter.AtTopBot.Basic
+import Mathlib.RingTheory.Localization.FractionRing
+import Mathlib.RingTheory.Localization.Integer
 
 /-!
 # Modular comparison of rational tensors
@@ -189,18 +191,6 @@ theorem ModularLe.refl (X : PartyTensor ℚ I) : ModularLe X X := fun ε hε _ _
       fun x => by simp [LocalMap.eval_select, mul_entry, unit_entry]⟩,
     by simpa using Real.one_le_rpow one_le_two (by positivity)⟩⟩
 
-/-- Finitely many rationals become integral after multiplication by a positive natural number. -/
-private theorem exists_nat_mul_eq_int {ι : Type*} [Finite ι] (f : ι → ℚ) :
-    ∃ d : ℕ, 0 < d ∧ ∀ x, ∃ z : ℤ, (d : ℚ) * f x = z := by
-  cases nonempty_fintype ι
-  refine ⟨∏ x, (f x).den, prod_pos fun x _ => (f x).den_pos, fun x => ?_⟩
-  obtain ⟨e, he⟩ := dvd_prod_of_mem (fun y => (f y).den) (mem_univ x)
-  refine ⟨e * (f x).num, ?_⟩
-  rw [he]
-  push_cast
-  rw [← Rat.den_mul_eq_num]
-  ring
-
 /-- **Modular comparison is monotone for flattening rank** [OpenAI2026ArithmeticTensorGeometry,
 Lemma 5.2, *Flattening ranks*]. If `X` is modularly below `Y`, then across every cut the
 flattening rank of `X` is at most that of `Y`. -/
@@ -211,7 +201,17 @@ theorem ModularLe.rank_toMatrix_push_le [Nonempty I] {X Y : PartyTensor ℚ I} (
   set r := (push cut X).toMatrix.rank
   set s := (push cut Y).toMatrix.rank
   obtain ⟨ρ, κ, -, -, hdetA⟩ := Matrix.exists_submatrix_det_ne_zero (push cut X).toMatrix
-  obtain ⟨d, hd, hdX⟩ := exists_nat_mul_eq_int X.entry
+  -- A positive common denominator `d` of the entries of `X`.
+  obtain ⟨⟨e, he⟩, he'⟩ :=
+    IsLocalization.exist_integer_multiples_of_finite (nonZeroDivisors ℤ) (S := ℚ) X.entry
+  set d := e.natAbs
+  have hd : 0 < d := Int.natAbs_pos.2 (mem_nonZeroDivisors_iff_ne_zero.1 he)
+  have hdX (x : ∀ p, X.Index p) : ∃ z : ℤ, (d : ℚ) * X.entry x = z := by
+    obtain ⟨z, hz⟩ := he' x
+    refine ⟨e.sign * z, ?_⟩
+    rw [Int.cast_mul, show ((z : ℤ) : ℚ) = e • X.entry x from hz, zsmul_eq_mul, ← mul_assoc,
+      ← Int.cast_mul, Int.sign_mul_self]
+    rfl
   choose Z hZ using hdX
   -- The nonsingular block of the flattening of `X`, scaled to integers.
   set A : Matrix (Fin r) (Fin r) ℤ := Matrix.of fun a b => Z (cutEquiv cut X (ρ a, κ b))
