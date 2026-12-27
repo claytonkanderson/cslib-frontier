@@ -9,11 +9,11 @@ module
 
 public import CslibFrontier.Computability.WordRAM.NondetTuring.Defs
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.StreamFoldFinal
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.ListLength
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.StreamBatch
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.Captured
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Frame
 import CslibFrontier.Computability.WordRAM.Native
-import CslibFrontier.Foundations.Data.List.Fold
 
 /-!
 # Unified `CoreQuery` complexity calculus (`coreT`) and trace-checking bounds
@@ -21,8 +21,7 @@ import CslibFrontier.Foundations.Data.List.Fold
 Packages the unified query type `CoreQuery` covering both scalar-output (`Sum.inl`) and
 list-output (`Sum.inr`) additive Word-RAM verification, its quasilinear budget `coreT`, generic
 `CoreComp` combinators (`core_streamMap_inO`, `core_streamFold`, `core_foldl_finish` via
-`ComputableInOWithOutput.streamFold_pair_final`, `core_listLength`, `core_memBlock_inO`), and the
-prefilter,
+`ComputableInOWithOutput.streamFold_pair_final`, `core_memBlock_inO`), and the prefilter,
 snapshot-decoding, and trace-checking bounds (`core_pre_snaps_halt`).
 
 ## Main definitions
@@ -569,31 +568,10 @@ public theorem core_foldl_finish {α σ β : Type} {encA : α ↪ List Bool} {en
         (cN * (2 * K + 1) ^ max D df + 4) := by ring
   exact ⟨by omega, by omega⟩
 
-public theorem core_listLength {α : Type} (encA : α ↪ List Bool) :
-    ∃ dl, ∀ {elems : CoreIn → List α} {D K : ℕ}, 2 ≤ D →
-      CoreComp elems (encList encA) D →
-      (∀ qc, (elems qc).length + 1 ≤ coreN qc) →
-      (∀ qc a, a ∈ elems qc → (encA a).length ≤ K * coreW qc) →
-      CoreComp (fun qc => (elems qc).length) encNat (max D dl) := by
-  obtain ⟨dl, hfold⟩ := core_foldl_finish (encA := encA) (encS := encNat) (encB := encNat)
-    (fun q : ℕ × α => q.1 + 1) id
-    (by open MultiTapeTM.ComputableInPolyTime in exact binary_add' (fst encNat encA) (const 1))
-    MultiTapeTM.ComputableInPolyTime.id'
-  refine ⟨dl, fun {elems D K} hD hA hlen hel => ?_⟩
-  have h := hfold (cN := 1) (K := K + 1) hD (core_const (0 : ℕ) hD) hA
-    (fun qc => by simpa using hlen qc)
-    (fun qc j _ => by
-      rw [streamState, List.foldl_add_one, Nat.zero_add]
-      exact (core_natLen_le_W (qc := qc) (by rw [List.length_take]; have := hlen qc; omega)).trans
-        (Nat.le_mul_of_pos_left _ (Nat.succ_pos K)))
-    (fun qc a ha => (hel qc a ha).trans (Nat.mul_le_mul_right _ (Nat.le_succ K)))
-  exact h.of_enc_eq fun qc =>
-    congrArg encNat (by dsimp only [id]; rw [List.foldl_add_one, Nat.zero_add])
-
 public theorem core_memBlock_inO (isW : Bool) :
     ∃ dmb, ∀ {base time : CoreIn → ℕ} {xs : CoreIn → List ℕ} {D K : ℕ},
       2 ≤ D → CoreComp base encNat D → CoreComp time encNat D →
-      CoreComp xs (encList encNat) D → CoreComp (fun qc => (xs qc).length) encNat D →
+      CoreComp xs (encList encNat) D →
       (∀ qc, (encNat (base qc)).length ≤ K * coreW qc) →
       (∀ qc, (encNat (time qc)).length ≤ coreW qc) →
       (∀ qc, (xs qc).length + 1 ≤ coreN qc) →
@@ -627,7 +605,7 @@ public theorem core_memBlock_inO (isW : Bool) :
   obtain ⟨dmb, hfold⟩ := core_streamFold next emit hnext hemit
   obtain ⟨dhd, hhdP⟩ := core_poly_of_coreW (encA := encMemEvent) (encB := encList encMemEvent)
     (MultiTapeTM.ComputableInPolyTime.id'.cons' (MultiTapeTM.ComputableInPolyTime.const []))
-  refine ⟨max dmb dhd, fun {base time xs D K} hD hbase htime hxs hxlen hb_len ht_len hx_len
+  refine ⟨max dmb dhd, fun {base time xs D K} hD hbase htime hxs hb_len ht_len hx_len
       hx_max => ?_⟩
   have hinit : CoreComp (fun qc => (⟨base qc, time qc, isW, 0⟩ : BlockEvState)) encBlockEvState D :=
     (encBlockEvState_mk_inO hbase htime (core_const isW hD) (core_const 0 hD)).weaken_same 128
@@ -666,7 +644,8 @@ public theorem core_memBlock_inO (isW : Bool) :
         (by ring))
   have hhdEv : CoreComp (fun qc => (⟨base qc, time qc, isW, (xs qc).length⟩ : MemEvent))
       encMemEvent D :=
-    (encMemEvent_mk_inO hbase htime (core_const isW hD) hxlen).weaken_same 256
+    (encMemEvent_mk_inO hbase htime (core_const isW hD)
+      ((MultiTapeTM.ComputableInOWithOutput.listLengthBin encNat).comp_linear hxs)).weaken_same 256
       fun qc => by have := core_in_le hD qc; omega
   have hhd := hhdP hhdEv (K := 4 * K + 40)
     fun qc => (memBlockEvents_encLen_le (isW := isW) (hb_len qc) (ht_len qc) (hx_len qc)
@@ -709,23 +688,6 @@ private theorem decodeRawSnap_polyTime :
     fun _ => rfl
   exact encRawSnap_mk_polyTime hpc (listTabulate (fst encUnary encBits) hbody)
 
-/-- Uniform list-length combinator on `TraceSnap r` streams with `(r, p)`-independent degree. -/
-public theorem core_traceSnaps_length :
-    ∃ dl, ∀ {r D K : ℕ} {elems : CoreIn → List (TraceSnap r)}, 2 ≤ D →
-      CoreComp elems (encList (encTraceSnap r)) D →
-      (∀ qc, (elems qc).length + 1 ≤ coreN qc) →
-      (∀ qc s, s ∈ elems qc → (encTraceSnap r s).length ≤ K * coreW qc) →
-      CoreComp (fun qc => (elems qc).length) encNat (max D dl) := by
-  obtain ⟨dl, hlen⟩ := core_listLength encRawSnap
-  refine ⟨dl, fun {r D K elems} hD hA hlenN hel => ?_⟩
-  have hraw : CoreComp (fun qc => (elems qc).map toRawSnap) (encList encRawSnap) D :=
-    hA.of_enc_eq fun qc => encList_toRawSnap (elems qc)
-  exact (hlen hD hraw (fun qc => by simpa only [List.length_map] using hlenN qc)
-    fun qc a ha => by
-      obtain ⟨s, hs, rfl⟩ := List.mem_map.mp ha
-      rw [encRawSnap_toRawSnap]
-      exact hel qc s hs).of_enc_eq fun qc => congrArg encNat (List.length_map toRawSnap).symm
-
 private structure RawStepCheckState where
   prog : List RawAddInstr
   r : ℕ
@@ -766,9 +728,8 @@ private theorem rawStepCheckNext_toRaw {r : ℕ} (p : Program .additive r)
       toRawStepCheckState p (stepCheckStep p st cur) := by
   have hrep : decide ((toRawSnap cur).regs = List.replicate r 0) =
       decide (cur.regs = fun _ => 0) := by
-    rw [show List.replicate r (0 : ℕ) = List.ofFn (fun _ : Fin r => 0) from
-      List.ext_getElem (by simp) fun _ _ _ => by simp]
-    exact decide_ofFn_eq cur.regs (fun _ => 0)
+    rw [toRawSnap, ← List.ofFn_const]
+    exact decide_eq_decide.mpr List.ofFn_inj
   dsimp only [rawStepCheckNext, stepCheckStep, toRawStepCheckState]
   cases st.started
   · simp only [Bool.not_false, ↓reduceIte, hrep]
@@ -787,107 +748,123 @@ private theorem foldl_rawStepCheckNext {r : ℕ} (p : Program .additive r) :
     simp only [List.map_cons, List.foldl_cons, rawStepCheckNext_toRaw,
       foldl_rawStepCheckNext p rest]
 
+private abbrev RawStepIn := (ℕ × RawAddInstr) × (RawSnap × RawSnap)
 private abbrev encRawStepL : (ℕ × RawAddInstr) ↪ List Bool := encProd encNat encRawAddInstr
 private abbrev encRawStepR : (RawSnap × RawSnap) ↪ List Bool := encProd encRawSnap encRawSnap
-private abbrev encRawStepIn : ((ℕ × RawAddInstr) × (RawSnap × RawSnap)) ↪ List Bool :=
-  encProd encRawStepL encRawStepR
+private abbrev encRawStepIn : RawStepIn ↪ List Bool := encProd encRawStepL encRawStepR
+
+private theorem rawStep_projs_polyTime :
+    TMPoly (fun q : RawStepIn => q.1.1) encRawStepIn encNat ∧
+    TMPoly (fun q : RawStepIn => q.1.2.tag) encRawStepIn encNat ∧
+    TMPoly (fun q : RawStepIn => q.1.2.reg1) encRawStepIn encUnary ∧
+    TMPoly (fun q : RawStepIn => q.1.2.imm) encRawStepIn encNat ∧
+    TMPoly (fun q : RawStepIn => q.2.1.pc) encRawStepIn encNat ∧
+    TMPoly (fun q : RawStepIn => q.2.2.pc) encRawStepIn encNat ∧
+    TMPoly (fun q : RawStepIn => q.2.1.regs) encRawStepIn (encList encNat) ∧
+    TMPoly (fun q : RawStepIn => q.2.2.regs) encRawStepIn (encList encNat) ∧
+    TMPoly (fun q : RawStepIn => q.2.1.regs.getD q.1.2.reg1 0) encRawStepIn encNat ∧
+    TMPoly (fun q : RawStepIn => q.2.1.regs.getD q.1.2.reg2 0) encRawStepIn encNat ∧
+    TMPoly (fun q : RawStepIn => q.2.1.regs.getD q.1.2.reg3 0) encRawStepIn encNat := by
+  open MultiTapeTM.ComputableInPolyTime in
+  have h1 := fst encRawStepL encRawStepR
+  have h2 := snd encRawStepL encRawStepR
+  have hins := (snd encNat encRawAddInstr).comp h1
+  have hprev := (fst encRawSnap encRawSnap).comp h2
+  have hcur := (snd encRawSnap encRawSnap).comp h2
+  have hpregs := encRawSnap_regs_polyTime hprev
+  have hr1 := encRawAddInstr_reg1_polyTime hins
+  exact ⟨(fst encNat encRawAddInstr).comp h1, encRawAddInstr_tag_polyTime hins, hr1,
+    encRawAddInstr_imm_polyTime hins, encRawSnap_pc_polyTime hprev, encRawSnap_pc_polyTime hcur,
+    hpregs, encRawSnap_regs_polyTime hcur, listGetDWithInput hpregs hr1 0,
+    listGetDWithInput hpregs (encRawAddInstr_reg2_polyTime hins) 0,
+    listGetDWithInput hpregs (encRawAddInstr_reg3_polyTime hins) 0⟩
 
 private theorem rawCheckWrite_polyTime :
     TMPoly (fun ⟨⟨w, ins⟩, ⟨prev, cur⟩⟩ => rawCheckWrite w ins prev cur) encRawStepIn encBool := by
   open MultiTapeTM.ComputableInPolyTime in
-  have hw := (fst encNat encRawAddInstr).comp (fst encRawStepL encRawStepR)
-  have hins := (snd encNat encRawAddInstr).comp (fst encRawStepL encRawStepR)
-  have hprev := (fst encRawSnap encRawSnap).comp (snd encRawStepL encRawStepR)
-  have hcur := (snd encRawSnap encRawSnap).comp (snd encRawStepL encRawStepR)
-  have htag := encRawAddInstr_tag_polyTime hins
-  have himm := encRawAddInstr_imm_polyTime hins
-  have hpregs := encRawSnap_regs_polyTime hprev
-  have hv2 := listGetDWithInput hpregs (encRawAddInstr_reg2_polyTime hins) 0
-  have hv3 := listGetDWithInput hpregs (encRawAddInstr_reg3_polyTime hins) 0
+  obtain ⟨hw, htag, hr1, himm, hppc, hcpc, hpregs, hcregs, _, hv2, hv3⟩ := rawStep_projs_polyTime
   have hnv := ite_decide (decide_eq' htag (const 0)) himm (ite_decide (decide_eq' htag (const 1))
     hv2 (ite_decide (decide_eq' htag (const 2)) (binary_add' hv2 hv3) (ite_decide
-      (decide_eq' htag (const 3)) (binary_sub' hv2 hv3)
-      (listGetDWithInput (encRawSnap_regs_polyTime hcur) (encRawAddInstr_reg1_polyTime hins) 0))))
+      (decide_eq' htag (const 3)) (binary_sub' hv2 hv3) (listGetDWithInput hcregs hr1 0))))
   have hfo := ite_decide (decide_eq' htag (const 0)) (nat_fits_polyTime hw himm) (ite_decide
     (decide_eq' htag (const 1)) (const true) (ite_decide (decide_eq' htag (const 2))
       (nat_fits_polyTime hw (binary_add' hv2 hv3)) (ite_decide (decide_eq' htag (const 3))
         (nat_fits_polyTime hw (binary_sub' hv2 hv3)) (nat_fits_polyTime hw hv2))))
-  exact bool_and' (bool_and' hfo (decide_eq' (encRawSnap_pc_polyTime hcur)
-    (binary_add' (encRawSnap_pc_polyTime hprev) (const 1)))) (decide_eq'
-      (encRawSnap_regs_polyTime hcur)
-      (listSetWithInput encNat hpregs (encRawAddInstr_reg1_polyTime hins) hnv))
+  exact bool_and' (bool_and' hfo (decide_eq' hcpc (binary_add' hppc (const 1))))
+    (decide_eq' hcregs (listSetWithInput encNat hpregs hr1 hnv))
 
 private theorem rawCheckCtrl_polyTime :
     TMPoly (fun ⟨⟨w, ins⟩, ⟨prev, cur⟩⟩ => rawCheckCtrl w ins prev cur) encRawStepIn encBool := by
   open MultiTapeTM.ComputableInPolyTime in
-  have hw := (fst encNat encRawAddInstr).comp (fst encRawStepL encRawStepR)
-  have hins := (snd encNat encRawAddInstr).comp (fst encRawStepL encRawStepR)
-  have hprev := (fst encRawSnap encRawSnap).comp (snd encRawStepL encRawStepR)
-  have hcur := (snd encRawSnap encRawSnap).comp (snd encRawStepL encRawStepR)
-  have htag := encRawAddInstr_tag_polyTime hins
-  have himm := encRawAddInstr_imm_polyTime hins
-  have hpregs := encRawSnap_regs_polyTime hprev
-  have hv1 := listGetDWithInput hpregs (encRawAddInstr_reg1_polyTime hins) 0
-  have hv2 := listGetDWithInput hpregs (encRawAddInstr_reg2_polyTime hins) 0
-  have hpc1 := binary_add' (encRawSnap_pc_polyTime hprev) (const 1)
-  have hcpc := encRawSnap_pc_polyTime hcur
+  obtain ⟨hw, htag, _, himm, hppc, hcpc, hpregs, hcregs, hv1, hv2, _⟩ := rawStep_projs_polyTime
+  have hpc1 := binary_add' hppc (const 1)
   have hso := ite_decide (decide_eq' htag (const 5)) (bool_and' (nat_fits_polyTime hw hv1)
     (decide_eq' hcpc hpc1)) (ite_decide (decide_eq' htag (const 6)) (decide_eq' hcpc himm)
       (ite_decide (decide_eq' htag (const 7))
         (decide_eq' hcpc (ite_decide (decide_eq' hv1 hv2) himm hpc1))
         (ite_decide (decide_eq' htag (const 8))
           (decide_eq' hcpc (ite_decide (binary_lt' hv1 hv2) himm hpc1)) (const false))))
-  exact bool_and' hso (decide_eq' (encRawSnap_regs_polyTime hcur) hpregs)
+  exact bool_and' hso (decide_eq' hcregs hpregs)
 
 private theorem rawCheckInstr_polyTime :
     TMPoly (fun ⟨⟨w, ins⟩, ⟨prev, cur⟩⟩ => rawCheckInstr w ins prev cur) encRawStepIn encBool := by
   open MultiTapeTM.ComputableInPolyTime in
-  exact ite_decide (binary_lt' (encRawAddInstr_tag_polyTime
-    ((snd encNat encRawAddInstr).comp (fst _ _))) (const 5))
-    rawCheckWrite_polyTime rawCheckCtrl_polyTime
+  obtain ⟨_, htag, _⟩ := rawStep_projs_polyTime
+  exact ite_decide (binary_lt' htag (const 5)) rawCheckWrite_polyTime rawCheckCtrl_polyTime
+
+private theorem rawStepCheckState_projs_polyTime {α : Type} {encA : α ↪ List Bool}
+    {f : α → RawStepCheckState} (hf : TMPoly f encA encRawStepCheckState) :
+    TMPoly (fun a => (f a).prog) encA (encList encRawAddInstr) ∧
+    TMPoly (fun a => (f a).r) encA encUnary ∧
+    TMPoly (fun a => (f a).w) encA encNat ∧
+    TMPoly (fun a => (f a).stepBound) encA encNat ∧
+    TMPoly (fun a => (f a).ok) encA encBool ∧
+    TMPoly (fun a => (f a).started) encA encBool ∧
+    TMPoly (fun a => (f a).stepIdx) encA encNat ∧
+    TMPoly (fun a => (f a).prev) encA encRawSnap ∧
+    TMPoly (fun a => rawProgLookup (f a).prog (f a).prev.pc) encA encRawAddInstr := by
+  open MultiTapeTM.ComputableInPolyTime in
+  have hprog := encRawStepCheckState_prog_polyTime hf
+  have hprev := encRawStepCheckState_prev_polyTime hf
+  exact ⟨hprog, encRawStepCheckState_r_polyTime hf, encRawStepCheckState_w_polyTime hf,
+    encRawStepCheckState_stepBound_polyTime hf, encRawStepCheckState_ok_polyTime hf,
+    encRawStepCheckState_started_polyTime hf, encRawStepCheckState_stepIdx_polyTime hf, hprev,
+    (listGetD_binary (encA := encRawAddInstr) ⟨10, 0, 0, 0, 0⟩ hprog
+      (encRawSnap_pc_polyTime hprev)).of_enc_eq fun _ => rfl⟩
 
 private theorem rawStepCheckNext_polyTime :
     TMPoly rawStepCheckNext (encProd encRawStepCheckState encRawSnap) encRawStepCheckState := by
   open MultiTapeTM.ComputableInPolyTime in
-  have hst := fst encRawStepCheckState encRawSnap
   have hcur := snd encRawStepCheckState encRawSnap
-  have hprog := encRawStepCheckState_prog_polyTime hst
-  have hr := encRawStepCheckState_r_polyTime hst
-  have hw := encRawStepCheckState_w_polyTime hst
-  have hsb := encRawStepCheckState_stepBound_polyTime hst
-  have hok := encRawStepCheckState_ok_polyTime hst
-  have hstart := encRawStepCheckState_started_polyTime hst
-  have hidx := encRawStepCheckState_stepIdx_polyTime hst
-  have hprev := encRawStepCheckState_prev_polyTime hst
-  have hins := listGetD_binary (encA := encRawAddInstr) ⟨10, 0, 0, 0, 0⟩ hprog
-    (encRawSnap_pc_polyTime hprev)
+  obtain ⟨hprog, hr, hw, hsb, hok, hstart, hidx, hprev, hins⟩ :=
+    rawStepCheckState_projs_polyTime (fst _ _)
   exact (hstart.ite' (ite_decide (binary_lt' (binary_add' hidx (const 1)) hsb)
-    (encRawStepCheckState_mk_polyTime hprog hr hw hsb (bool_and' hok (rawCheckInstr_polyTime.comp
-      ((hw.prod hins).prod (hprev.prod hcur)))) hstart (binary_add' hidx (const 1)) hcur)
+    (encRawStepCheckState_mk_polyTime hprog hr hw hsb (bool_and' hok
+      (rawCheckInstr_polyTime.comp ((hw.prod hins).prod (hprev.prod hcur))))
+      hstart (binary_add' hidx (const 1)) hcur)
     (encRawStepCheckState_mk_polyTime hprog hr hw hsb (const false) hstart hidx hcur))
     (encRawStepCheckState_mk_polyTime hprog hr hw hsb (bool_and' hok (bool_and' (bool_and'
       (decide_eq' (encRawSnap_pc_polyTime hcur) (const 0)) (decide_eq'
-        (encRawSnap_regs_polyTime hcur) (replicate hr (const 0)))) (binary_lt' (const 0) hsb)))
-      (const true) (const 0) hcur)).of_enc_eq fun ⟨st, _⟩ =>
-    congrArg encRawStepCheckState (by dsimp only [rawStepCheckNext]; cases st.started <;>
-      simp [rawProgLookup])
+        (encRawSnap_regs_polyTime hcur) (replicate hr (const 0))))
+      (binary_lt' (const 0) hsb))) (const true) (const 0) hcur)).of_enc_eq fun ⟨st, _⟩ =>
+    congrArg encRawStepCheckState (by cases h : st.started <;> simp [rawStepCheckNext, h])
 
 private theorem rawStepCheckFinish_polyTime :
     TMPoly rawStepCheckFinish encRawStepCheckState (encOption encNat) := by
   open MultiTapeTM.ComputableInPolyTime in
-  have hprog := encRawStepCheckState_prog_polyTime id'
-  have hprev := encRawStepCheckState_prev_polyTime id'
-  have hins := listGetD_binary (encA := encRawAddInstr) (⟨10, 0, 0, 0, 0⟩ : RawAddInstr) hprog
-    (encRawSnap_pc_polyTime hprev)
+  obtain ⟨_, _, _, _, hok, hstart, _, hprev, hins⟩ := rawStepCheckState_projs_polyTime id'
   have hval := (optionSome encNat).comp
     (listGetDWithInput (encRawSnap_regs_polyTime hprev) (encRawAddInstr_reg1_polyTime hins) 0)
   have hhalt := ite_decide (decide_eq' (encRawAddInstr_tag_polyTime hins) (const 9))
     hval (const none)
-  exact ((bool_and' (encRawStepCheckState_started_polyTime id')
-    (encRawStepCheckState_ok_polyTime id')).ite' hhalt (const none)).of_enc_eq
+  exact ((bool_and' hstart hok).ite' hhalt (const none)).of_enc_eq
     fun st => congrArg (encOption encNat) (by
       dsimp only [rawStepCheckFinish, rawHaltOutputReg]
-      cases st.started <;> cases st.ok <;> simp [rawProgLookup])
+      cases st.started <;> cases st.ok <;> simp)
+
+private theorem stepBound_succ_le_coreN (qc : CoreIn) : qc.1.stepBound + 1 ≤ coreN qc := by
+  dsimp only [coreN]
+  omega
 
 private theorem core_prePred_inO :
     ∃ Dpf : ℕ, 2 ≤ Dpf ∧ ∀ {r : ℕ} (p : Program .additive r),
@@ -898,86 +875,68 @@ private theorem core_prePred_inO :
   have hDpf2 : 2 ≤ Dpf := le_max_right _ _
   refine ⟨Dpf, hDpf2, fun {r} p => ?_⟩
   have hq := MultiTapeTM.ComputableInOWithOutput.fst encCoreQuery encBits
-  have hw0 := encCoreQuery_w_inO.comp_linear hq
-  have hsb0 := encCoreQuery_stepBound_inO.comp_linear hq
   have hraw := (ComputableInDegree.of_undelimit (encIn := encBits) (encMid := encBits)
     fun _ => rfl).inO_one.comp_linear (MultiTapeTM.ComputableInOWithOutput.snd encCoreQuery encBits)
-  have hpr := MultiTapeTM.ComputableInOWithOutput.const
-    (encIn := encCoreIn) (encMid := encProd encNat encNat) (Nat.size p.length, r)
   let Cmsb := 2 * Nat.size p.length + 2 * r + 8
-  let Cpr := 4 * (Nat.size p.length + r + 4)
-  let Kh := 2 * (Nat.size Cmsb + Cpr + 4)
+  let Kh := 2 * (Nat.size Cmsb + 4 * (Nat.size p.length + r + 4) + 4)
   let Kpf := 2 * Kh
-  refine (((hpf.comp
-    (((hmsbDeg.inO.comp (hpr.prod hw0)).prod hsb0).prod hraw)).of_enc_eq fun _ => rfl).weaken_same
-    (32 * Kpf ^ Dpf + 512) fun qc => ?_)
+  refine (((hpf.comp (((hmsbDeg.inO.comp ((MultiTapeTM.ComputableInOWithOutput.const
+    (encIn := encCoreIn) (encMid := encProd encNat encNat) (Nat.size p.length, r)).prod
+    (encCoreQuery_w_inO.comp_linear hq))).prod (encCoreQuery_stepBound_inO.comp_linear hq)).prod
+    hraw)).of_enc_eq fun _ => rfl).weaken_same (32 * Kpf ^ Dpf + 512) fun qc => ?_)
   dsimp only [Function.comp_apply]
   set S := Nat.size (qc.1.w + qc.1.stepBound + 1)
   set mb := additiveTraceSnapBoundOfSize p.length.size r qc.1.w
   have hmsz : mb.size ≤ S + Nat.size Cmsb + 2 := by
-    have h1 := (Nat.size_le_size (by
-        dsimp only [mb, additiveTraceSnapBoundOfSize, Cmsb]
-        nlinarith :
-      mb ≤ Cmsb * (qc.1.w + 1))).trans (Nat.size_mul_le _ _)
-    have h2 : Nat.size (qc.1.w + 1) ≤ S := Nat.size_le_size (by omega)
+    have := (Nat.size_le_size (by
+      dsimp only [mb, additiveTraceSnapBoundOfSize, Cmsb]
+      nlinarith : mb ≤ Cmsb * (qc.1.w + 1))).trans (Nat.size_mul_le _ _)
+    have : Nat.size (qc.1.w + 1) ≤ S := Nat.size_le_size (by omega)
     omega
   have hsbsz : qc.1.stepBound.size ≤ S := Nat.size_le_size (by omega)
   have hlen_prw : (encProd (encProd encNat encNat) encNat
       ((Nat.size p.length, r), qc.1.w)).length + 1 ≤ Kh * (S + 1) := by
     rw [length_encProd, length_encProd, length_encNat_eq_size, length_encNat_eq_size,
       length_encNat_eq_size]
-    dsimp only [Kh, Cpr]
-    have := Nat.size_le_self (Nat.size p.length)
-    have := Nat.size_le_self r
     have : qc.1.w.size ≤ S := Nat.size_le_size (by omega)
-    nlinarith
+    dsimp only [Kh]
+    nlinarith [Nat.size_le_self p.length.size, Nat.size_le_self r]
   have hpart : (S + 1) ^ Dpf ≤ 2 ^ Dpf * coreT Dpf qc :=
     (coreW_pow_le (c := 2) (D := Dpf) (by decide) le_rfl (by
-      dsimp only [S, coreW, coreN]
       have h1 := Nat.size_add_le qc.1.w (qc.1.stepBound + 1)
       rw [← Nat.add_assoc] at h1
-      have := Nat.size_le_self qc.1.w
-      have := Nat.size_le_size (by omega : qc.1.stepBound + 1 ≤
-        qc.1.input.length + outSpecLen qc.1.outSpec + qc.1.stepBound + 1)
-      omega)).trans (Nat.mul_le_mul_left _ (coreW_pow_le_coreT qc))
-  have h2K : Kh ^ Dpf * 2 ^ Dpf = Kpf ^ Dpf := by rw [← Nat.mul_pow, Nat.mul_comm]
-  have hpow_pf : (mb.size + qc.1.stepBound.size + 1) ^ dpf ≤ Kh ^ Dpf * (S + 1) ^ Dpf :=
-    pow_scale_le_of_pos (c := Kh) (D := Dpf) (y := S + 1) (by dsimp only [Kh]; omega)
-      (Nat.succ_pos S) ((le_max_right dmsb dpf).trans (le_max_left _ _))
-      (by dsimp only [Kh]; nlinarith)
-  have hqct : qc.2.length * (S + 1) ^ Dpf ≤ coreT Dpf qc := Nat.le_add_right _ _
+      dsimp only [S, coreW]
+      linarith [Nat.size_le_self qc.1.w, Nat.size_le_size (stepBound_succ_le_coreN qc)])).trans
+      (Nat.mul_le_mul_left _ (coreW_pow_le_coreT qc))
+  have hKhT : Kh ^ Dpf * (S + 1) ^ Dpf ≤ Kpf ^ Dpf * coreT Dpf qc :=
+    (Nat.mul_le_mul_left _ hpart).trans_eq (by
+      rw [← Nat.mul_assoc, ← Nat.mul_pow, Nat.mul_comm Kh 2])
+  have hpow_le : ∀ {x d}, d ≤ Dpf → x ≤ Kh * (S + 1) → x ^ d ≤ Kh ^ Dpf * (S + 1) ^ Dpf :=
+    fun hd hx => pow_scale_le_of_pos (by dsimp only [Kh]; omega) (Nat.succ_pos S) hd hx
   have hpf_mul : ((undelimit qc.2).length + 1) * (mb.size + qc.1.stepBound.size + 1) ^ dpf ≤
       2 * (Kpf ^ Dpf * coreT Dpf qc) := by
-    have hK_ge := Nat.mul_le_mul_right (coreT Dpf qc)
-      (Nat.pow_le_pow_left (by dsimp only [Kpf]; omega : Kh ≤ Kpf) Dpf)
-    have h1 := (Nat.mul_le_mul (Nat.add_le_add_right (length_undelimit_le qc.2) 1) hpow_pf).trans_eq
+    have h1 := (Nat.mul_le_mul (Nat.add_le_add_right (length_undelimit_le qc.2) 1)
+      (hpow_le (x := mb.size + qc.1.stepBound.size + 1)
+        ((le_max_right dmsb dpf).trans (le_max_left _ _))
+        (by dsimp only [Kh]; nlinarith))).trans_eq
       (by ring : (qc.2.length + 1) * (Kh ^ Dpf * (S + 1) ^ Dpf) =
         Kh ^ Dpf * (qc.2.length * (S + 1) ^ Dpf) + Kh ^ Dpf * (S + 1) ^ Dpf)
-    have h2 := Nat.mul_le_mul_left (Kh ^ Dpf) hqct
-    have h3 := (Nat.mul_le_mul_left (Kh ^ Dpf) hpart).trans_eq (by rw [← Nat.mul_assoc, h2K])
-    omega
-  have hmsb_t : ((encProd (encProd encNat encNat) encNat
-      ((Nat.size p.length, r), qc.1.w)).length + 1) ^ dmsb ≤ Kpf ^ Dpf * coreT Dpf qc := by
-    have h1 := pow_scale_le_of_pos (c := Kh) (D := Dpf) (y := S + 1) (by dsimp only [Kh]; omega)
-      (Nat.succ_pos S) ((le_max_left dmsb dpf).trans (le_max_left _ _)) hlen_prw
-    exact h1.trans ((Nat.mul_le_mul_left (Kh ^ Dpf) hpart).trans_eq (by rw [← Nat.mul_assoc, h2K]))
+    have h2 : Kh ^ Dpf * (qc.2.length * (S + 1) ^ Dpf) ≤ Kpf ^ Dpf * coreT Dpf qc :=
+      (Nat.mul_le_mul_left _ (Nat.le_add_right _ _)).trans
+        (Nat.mul_le_mul_right _ (Nat.pow_le_pow_left (by dsimp only [Kpf]; omega) Dpf))
+    exact h1.trans ((Nat.add_le_add h2 hKhT).trans_eq (by ring))
+  have hmsb_t := (hpow_le ((le_max_left dmsb dpf).trans (le_max_left _ _)) hlen_prw).trans hKhT
   have hpair_len : (encProd (encProd encNat encNat) encBits
       ((mb, qc.1.stepBound), undelimit qc.2)).length ≤
       8 * (Kpf ^ Dpf * coreT Dpf qc) + 128 * coreT Dpf qc := by
     rw [length_encProd, length_encProd, encBits_apply, length_encNat_eq_size, length_encNat_eq_size]
-    dsimp only
-    have hin := core_in_le hDpf2 qc
-    have hraw_le : (undelimit qc.2).length ≤ (encCoreIn qc).length := by
-      have := length_undelimit_le qc.2
-      rw [encCoreIn, length_encProd, encBits_apply]
-      omega
     have h1 : mb.size + qc.1.stepBound.size + 1 ≤ Kpf ^ Dpf * coreT Dpf qc := by
-      have hKh := (by dsimp only [Kh]; nlinarith : mb.size + qc.1.stepBound.size + 1 ≤ Kh * (S + 1))
-      have hle := Nat.mul_le_mul (Nat.le_self_pow (by omega : Dpf ≠ 0) Kh)
-        (Nat.le_self_pow (by omega : Dpf ≠ 0) (S + 1))
-      exact (hKh.trans hle).trans ((Nat.mul_le_mul_left _ hpart).trans_eq
-        (by rw [← Nat.mul_assoc, h2K]))
-    omega
+      simpa only [pow_one] using (hpow_le (x := mb.size + qc.1.stepBound.size + 1) (d := 1)
+        (by omega) (by dsimp only [Kh]; nlinarith)).trans hKhT
+    have hin := core_in_le hDpf2 qc
+    rw [encCoreIn, length_encProd, encBits_apply] at hin
+    dsimp only at hin ⊢
+    linarith [length_undelimit_le qc.2]
   have hin_le := core_in_le hDpf2 qc
   have hsp : (32 * Kpf ^ Dpf + 512) * (coreT Dpf qc + 1) =
       32 * (Kpf ^ Dpf * coreT Dpf qc) + 512 * coreT Dpf qc + 32 * Kpf ^ Dpf + 512 := by ring
@@ -1002,88 +961,75 @@ private theorem core_safeSnaps_inO :
   have hraw := (ComputableInDegree.of_undelimit (encIn := encBits) (encMid := encBits)
     fun _ => rfl).inO_one.comp_linear (MultiTapeTM.ComputableInOWithOutput.snd encCoreQuery encBits)
   let Cmsb := 2 * Nat.size p.length + 2 * r + 8
+  have hab : ∀ qc, additiveTraceSnapBound p.length r qc.1.w ≤ Cmsb * coreW qc := fun qc => by
+    dsimp only [additiveTraceSnapBound, additiveTraceSnapBoundOfSize, Cmsb, coreW]
+    nlinarith
   have hsafeSnaps_len : ∀ qc, (coreSafeSnaps p qc).length ≤ qc.1.stepBound := fun qc => by
     unfold coreSafeSnaps
     split_ifs with h
-    · rw [List.length_map]
-      exact (prefilterFrames_sound h).1
+    · simpa using (prefilterFrames_sound h).1
     · exact Nat.zero_le _
   have hsafeSnaps_elem : ∀ qc, ∀ s ∈ coreSafeSnaps p qc,
-      (encTraceSnap r s).length ≤ coreKsnap p.length r * coreW qc := by
-    intro qc s hs
+      (encTraceSnap r s).length ≤ coreKsnap p.length r * coreW qc := fun qc s hs => by
     unfold coreSafeSnaps at hs
     split_ifs at hs with h
     · obtain ⟨u, hu, rfl⟩ := List.mem_map.mp hs
-      have := (prefilterFrames_sound h).2 u hu
-      have := length_encTraceSnap_decode_le r u
-      have : additiveTraceSnapBound p.length r qc.1.w ≤ Cmsb * coreW qc := by
-        dsimp only [additiveTraceSnapBound, Cmsb, coreW]
-        nlinarith
-      have : 1 ≤ coreW qc := by
-        dsimp only [coreW]
-        omega
       dsimp only [coreKsnap, Cmsb] at *
-      nlinarith
+      nlinarith [(prefilterFrames_sound h).2 u hu, length_encTraceSnap_decode_le r u, hab qc,
+        coreW_pos qc]
     · simp at hs
-  have hsafeSnapsW : CoreComp (coreSafeSnaps p) (encList (encTraceSnap r)) Dsn := by
-    have hmapIn := (MultiTapeTM.ComputableInOWithOutput.const
-      (encIn := encCoreIn) (encMid := encUnary) r).prod
-      (computableInDegree_frames.inO_one.comp_linear hraw)
-    have hbr := ((hpfW.ite (hdecMap.comp hmapIn)
-      (MultiTapeTM.ComputableInOWithOutput.const ([] : List RawSnap))).of_enc_eq
-      (encC := encList (encTraceSnap r)) (g := coreSafeSnaps p) fun qc => by
-        unfold coreSafeSnaps
-        split_ifs with h
-        · rw [← encList_toRawSnap, List.map_map]
-          congr 2
-          funext bs
-          exact toRawSnap_decodeTraceSnap r bs
-        · rfl)
-    refine hbr.weaken_same (128 * (Cmsb + r + 2) ^ Dsn + 256) fun qc => ?_
-    have hin_le := core_in_le hDsn2 qc
-    dsimp only [encCoreIn] at hin_le ⊢
-    have hpf_le : coreT Dpf qc ≤ coreT Dsn qc := coreT_mono_exp (le_max_left Dpf (max ddec 2)) qc
-    have hsp : (128 * (Cmsb + r + 2) ^ Dsn + 256) * (coreT Dsn qc + 1) =
-        128 * ((Cmsb + r + 2) ^ Dsn * coreT Dsn qc) + 256 * coreT Dsn qc +
-          128 * (Cmsb + r + 2) ^ Dsn + 256 := by ring
-    split_ifs with h
-    · obtain ⟨hfr_len, hfr_el⟩ := prefilterFrames_sound h
-      have hab : additiveTraceSnapBound p.length r qc.1.w ≤ Cmsb * coreW qc := by
-        dsimp only [additiveTraceSnapBound, Cmsb, coreW]
-        nlinarith
-      have hfr_max := listMax_le (f := fun a : List Bool => (encBits a).length)
-        fun u hu => (hfr_el u hu).trans hab
-      have h1W := coreW_pos qc
-      have hfrN : (frames (undelimit qc.2)).length + 1 ≤ 1 * coreN qc := by
-        dsimp only [coreN]
-        omega
-      have hmul_dec := core_mul_pow_T (cN := 1) (c := Cmsb + r + 2) (D := Dsn) (by omega)
-        ((le_max_left ddec 2).trans (le_max_right _ _)) hfrN
-        (by
-          rw [encUnary_apply, List.length_replicate]
-          nlinarith : (encUnary r).length + listMax (fun a : List Bool => (encBits a).length)
-            (frames (undelimit qc.2)) + 1 ≤ (Cmsb + r + 2) * coreW qc)
-      have hfr_enc : (encProd encUnary (encList encBits) (r, frames (undelimit qc.2))).length ≤
-          6 * ((Cmsb + r + 2) ^ Dsn * coreT Dsn qc) := by
-        rw [length_encProd, encUnary_apply, List.length_replicate]
-        dsimp only
-        have h1 := core_encList_le encBits (D := Dsn) (cN := 1) (K := Cmsb) (by omega)
-          (by dsimp only [Cmsb]; omega) (by omega : (frames (undelimit qc.2)).length ≤ 1 * coreN qc)
-          fun u hu => (hfr_el u hu).trans hab
-        have hC : Cmsb + r + 2 ≤ (Cmsb + r + 2) ^ Dsn :=
-          Nat.le_self_pow (by omega : Dsn ≠ 0) _
-        have hTpos : 1 ≤ coreT Dsn qc :=
-          (Nat.one_le_pow Dsn _ h1W).trans (coreW_pow_le_coreT qc)
-        have h2 := Nat.mul_le_mul_right (coreT Dsn qc) hC
-        nlinarith
-      simp only [encBits_apply, one_mul, Function.comp_apply] at hmul_dec hfr_enc ⊢
-      omega
-    · omega
-  exact ⟨core_lift (le_max_left Dpf _) hpfW, hsafeSnapsW, hsafeSnaps_len, hsafeSnaps_elem⟩
+  refine ⟨core_lift (le_max_left Dpf _) hpfW, ?_, hsafeSnaps_len, hsafeSnaps_elem⟩
+  refine (((hpfW.ite (hdecMap.comp ((MultiTapeTM.ComputableInOWithOutput.const
+    (encIn := encCoreIn) (encMid := encUnary) r).prod
+    (computableInDegree_frames.inO_one.comp_linear hraw)))
+    (MultiTapeTM.ComputableInOWithOutput.const ([] : List RawSnap))).of_enc_eq
+    (encC := encList (encTraceSnap r)) (g := coreSafeSnaps p) fun qc => by
+      unfold coreSafeSnaps
+      split_ifs with h
+      · rw [← encList_toRawSnap, List.map_map]
+        congr 2
+        exact funext (toRawSnap_decodeTraceSnap r)
+      · rfl).weaken_same (128 * (Cmsb + r + 2) ^ Dsn + 256) fun qc => ?_)
+  have hin_le := core_in_le hDsn2 qc
+  have hpf_le : coreT Dpf qc ≤ coreT Dsn qc := coreT_mono_exp (le_max_left Dpf (max ddec 2)) qc
+  have hsp : (128 * (Cmsb + r + 2) ^ Dsn + 256) * (coreT Dsn qc + 1) =
+      128 * ((Cmsb + r + 2) ^ Dsn * coreT Dsn qc) + 256 * coreT Dsn qc +
+        128 * (Cmsb + r + 2) ^ Dsn + 256 := by ring
+  dsimp only [encCoreIn] at hin_le ⊢
+  split_ifs with h
+  · obtain ⟨hfr_len, hfr_el⟩ := prefilterFrames_sound h
+    have h1W := coreW_pos qc
+    have hfrN : (frames (undelimit qc.2)).length + 1 ≤ 1 * coreN qc := by
+      simpa only [one_mul] using
+        (Nat.add_le_add_right hfr_len 1).trans (stepBound_succ_le_coreN qc)
+    have hmul_dec := core_mul_pow_T (cN := 1) (c := Cmsb + r + 2) (D := Dsn) (by omega)
+      ((le_max_left ddec 2).trans (le_max_right _ _)) hfrN
+      (show (encUnary r).length + listMax (fun a : List Bool => (encBits a).length)
+          (frames (undelimit qc.2)) + 1 ≤ (Cmsb + r + 2) * coreW qc by
+        rw [encUnary_apply, List.length_replicate]
+        nlinarith [listMax_le (f := fun a : List Bool => (encBits a).length)
+          fun u hu => (hfr_el u hu).trans (hab qc)])
+    have hfr_enc : (encProd encUnary (encList encBits) (r, frames (undelimit qc.2))).length ≤
+        6 * ((Cmsb + r + 2) ^ Dsn * coreT Dsn qc) := by
+      rw [length_encProd, encUnary_apply, List.length_replicate]
+      have hTpos : 1 ≤ coreT Dsn qc := (Nat.one_le_pow Dsn _ h1W).trans (coreW_pow_le_coreT qc)
+      dsimp only
+      nlinarith [core_encList_le encBits (D := Dsn) (cN := 1) (K := Cmsb) (by omega)
+        (by dsimp only [Cmsb]; omega) (by omega : (frames (undelimit qc.2)).length ≤ 1 * coreN qc)
+        fun u hu => (hfr_el u hu).trans (hab qc),
+        Nat.mul_le_mul_right (coreT Dsn qc) (Nat.le_self_pow (by omega : Dsn ≠ 0) (Cmsb + r + 2))]
+    simp only [encBits_apply, one_mul, Function.comp_apply] at hmul_dec hfr_enc ⊢
+    omega
+  · omega
 
-private theorem stepBound_succ_le_coreN (qc : CoreIn) : qc.1.stepBound + 1 ≤ coreN qc := by
-  dsimp only [coreN]
-  omega
+private theorem encTraceSnap_zero_or_mem_le {r : ℕ} (p : Program .additive r) (qc : CoreIn)
+    (hsafe : ∀ s ∈ coreSafeSnaps p qc,
+      (encTraceSnap r s).length ≤ coreKsnap p.length r * coreW qc)
+    {s : TraceSnap r} (hs : s = zeroSnap r ∨ s ∈ coreSafeSnaps p qc) :
+    (encTraceSnap r s).length ≤ (coreKsnap p.length r + r + 4) * coreW qc := by
+  have := coreW_pos qc
+  exact hs.elim (fun h => by rw [h]; have := length_encTraceSnap_zero r; nlinarith)
+    (fun h => by have := hsafe s h; nlinarith)
 
 private theorem length_encRawStepCheckState_le {r : ℕ} (p : Program .additive r)
     (qc : CoreIn) (res : StepCheckState r) (Kprev : ℕ)
@@ -1135,36 +1081,29 @@ public theorem core_pre_snaps_halt :
       · exact ⟨hw, hsb, Nat.zero_le _, Or.inr hcur⟩
       · exact ⟨hw, hsb, hsb ▸ h2.le, Or.inr hcur⟩
       · exact ⟨hw, hsb, hi, Or.inr hcur⟩) j
-  have hprev_len : ∀ (qc : CoreIn) (s : TraceSnap r),
-      s = zeroSnap r ∨ s ∈ coreSafeSnaps p qc →
-      (encTraceSnap r s).length ≤ (coreKsnap p.length r + r + 4) * coreW qc := fun qc _ hp => by
-    have := coreW_pos qc
-    exact hp.elim (fun h => by rw [h]; have := length_encTraceSnap_zero r; nlinarith)
-      (fun h => by have := hsafeSnaps_elem qc _ h; nlinarith)
-  let rawP := p.map toRawInstr
-  let Cprog := (encList encRawAddInstr rawP).length
   have hstInit : CoreComp
       (fun qc => toRawStepCheckState p ⟨qc.1.w, qc.1.stepBound, true, false, 0, zeroSnap r⟩)
       encRawStepCheckState Dsn :=
-    (encRawStepCheckState_mk_inO (core_const rawP hDsn2) (core_const r hDsn2)
+    (encRawStepCheckState_mk_inO (core_const (p.map toRawInstr) hDsn2) (core_const r hDsn2)
       (core_of_linear (encCoreQuery_w_inO.comp_linear hq) hDsn2)
       (core_of_linear (encCoreQuery_stepBound_inO.comp_linear hq) hDsn2) (core_const true hDsn2)
       (core_const false hDsn2) (core_const 0 hDsn2)
       (core_const (toRawSnap (zeroSnap r)) hDsn2)).weaken_same 256 fun qc => by
         have := core_in_le hDsn2 qc
         omega
-  have hrawSnapsW := hsafeSnapsW.of_enc_eq fun qc => encList_toRawSnap (coreSafeSnaps p qc)
-  have hhalt0 := hfold (cN := 1) (K := 2 * Cprog + 4 * coreKsnap p.length r + 6 * r + 64) hDsn2
-    hstInit hrawSnapsW
+  have hhalt0 := hfold (cN := 1)
+    (K := 2 * (encList encRawAddInstr (p.map toRawInstr)).length +
+      4 * coreKsnap p.length r + 6 * r + 64) hDsn2
+    hstInit (hsafeSnapsW.of_enc_eq fun qc => encList_toRawSnap (coreSafeSnaps p qc))
     (fun qc => by
       simpa only [List.length_map, one_mul] using
         (Nat.add_le_add_right (hsafeSnaps_len qc) 1).trans (stepBound_succ_le_coreN qc))
     (fun qc j _ => by
       rw [streamState, ← List.map_take, foldl_rawStepCheckNext]
       obtain ⟨hw, hsb, hi, hp⟩ := hst_inv qc j
-      dsimp only [streamState] at hw hsb hi hp
-      exact (length_encRawStepCheckState_le p qc _ _ hw hsb hi (hprev_len qc _ hp)).trans
-        (Nat.mul_le_mul_right _ (by dsimp only [Cprog, rawP]; omega)))
+      exact (length_encRawStepCheckState_le p qc _ _ hw hsb hi
+        (encTraceSnap_zero_or_mem_le p qc (hsafeSnaps_elem qc) hp)).trans
+        (Nat.mul_le_mul_right _ (by omega)))
     (fun qc a ha => by
       obtain ⟨s, hs, rfl⟩ := List.mem_map.mp ha
       rw [encRawSnap_toRawSnap]
@@ -1186,12 +1125,9 @@ public theorem core_pre_snaps_halt :
         (checkTraceAndHalt_eq_some_iff p qc.1.w qc.1.stepBound (coreSafeSnaps p qc) v).mp h
       have hl := length_haltOutputRegAt_le p ((coreSafeSnaps p qc).getLast hne)
       rw [hhalt, encOption_some, List.length_cons] at hl
-      have := hsafeSnaps_elem qc _ (List.getLast_mem hne)
-      have := coreW_pos qc
       simp only [Option.getD_some]
-      nlinarith
-  exact ⟨core_lift (le_max_left Dsn dct) hpfW,
-    core_lift (le_max_left Dsn dct) hsafeSnapsW, hhaltW,
+      nlinarith [hsafeSnaps_elem qc _ (List.getLast_mem hne), coreW_pos qc]
+  exact ⟨core_lift (le_max_left Dsn dct) hpfW, core_lift (le_max_left Dsn dct) hsafeSnapsW, hhaltW,
     hsafeSnaps_len, hsafeSnaps_elem, hv_len⟩
 
 private structure RawTraceEvState where
@@ -1226,21 +1162,12 @@ private theorem rawStepMemEvents_polyTime :
     TMPoly (fun ⟨⟨t, ins⟩, ⟨prev, cur⟩⟩ => rawStepMemEvents t ins prev cur)
       encRawStepIn (encList encMemEvent) := by
   open MultiTapeTM.ComputableInPolyTime in
-  have ht := (fst encNat encRawAddInstr).comp (fst encRawStepL encRawStepR)
-  have hins := (snd encNat encRawAddInstr).comp (fst encRawStepL encRawStepR)
-  have hpregs := encRawSnap_regs_polyTime
-    ((fst encRawSnap encRawSnap).comp (snd encRawStepL encRawStepR))
-  have hcregs := encRawSnap_regs_polyTime
-    ((snd encRawSnap encRawSnap).comp (snd encRawStepL encRawStepR))
-  have htag := encRawAddInstr_tag_polyTime hins
-  have hr1 := encRawAddInstr_reg1_polyTime hins
-  have hr2 := encRawAddInstr_reg2_polyTime hins
+  obtain ⟨ht, htag, hr1, _, _, _, _, hcregs, hv1, hv2, _⟩ := rawStep_projs_polyTime
   exact ite_decide (decide_eq' htag (const 4))
-    ((encMemEvent_mk_polyTime (listGetDWithInput hpregs hr2 0) ht (const false)
-      (listGetDWithInput hcregs hr1 0)).cons' (const []))
+    ((encMemEvent_mk_polyTime hv2 ht (const false) (listGetDWithInput hcregs hr1 0)).cons'
+      (const []))
     (ite_decide (decide_eq' htag (const 5))
-      ((encMemEvent_mk_polyTime (listGetDWithInput hpregs hr1 0) ht (const true)
-        (listGetDWithInput hpregs hr2 0)).cons' (const [])) (const []))
+      ((encMemEvent_mk_polyTime hv1 ht (const true) hv2).cons' (const [])) (const []))
 
 private theorem rawTrEmit_polyTime :
     TMPoly rawTrEmit (encProd encRawTraceEvState encRawSnap) (encList encMemEvent) := by
@@ -1341,16 +1268,13 @@ public theorem core_traceMemEvents_inO :
       have h1W := coreW_pos qc
       have hplen : (encRawSnap
           (streamState s0 rawTrNext ((coreSafeSnaps p qc).map toRawSnap) j).prev).length ≤
-          (coreKsnap p.length r + r + 4) * coreW qc :=
-        hp.elim (fun h => by
-          rw [h, encRawSnap_toRawSnap]
-          have := length_encTraceSnap_zero r
-          nlinarith)
-        (fun h => by
-          obtain ⟨s', hs', heq⟩ := List.mem_map.mp h
+          (coreKsnap p.length r + r + 4) * coreW qc := by
+        rcases hp with h | h
+        · rw [h, encRawSnap_toRawSnap]
+          exact encTraceSnap_zero_or_mem_le p qc (hsafeSnaps_elem qc) (Or.inl rfl)
+        · obtain ⟨s', hs', heq⟩ := List.mem_map.mp h
           rw [← heq, encRawSnap_toRawSnap]
-          have := hsafeSnaps_elem qc s' hs'
-          nlinarith)
+          exact encTraceSnap_zero_or_mem_le p qc (hsafeSnaps_elem qc) (Or.inr hs')
       dsimp only [s0, Cprog] at hb hidx hplen ⊢
       nlinarith)
     (fun qc a ha => by

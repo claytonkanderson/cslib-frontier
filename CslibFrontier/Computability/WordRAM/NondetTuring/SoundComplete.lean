@@ -414,7 +414,8 @@ private theorem canonical_trace_cert {r : ℕ} {w stepBound L m v : ℕ} {p : Pr
     rw [hlen] at hraw_bd
     have hfr_len := length_delimit raw
     have hm1 := Nat.mul_le_mul_right (2 * additiveTraceSnapBound p.length r w + 1) hm
-    dsimp only [raw, additiveCertLen] at hfr_len hL ⊢
+    dsimp only [raw, additiveCertLen, additiveCertLenOfSize, additiveTraceSnapBound]
+      at hraw_bd hfr_len hL hm1 ⊢
     nlinarith
   let cert := delimit raw ++ List.replicate (L - (delimit raw).length) false
   have hunf : undelimit cert = raw := undelimit_delimit_append raw _

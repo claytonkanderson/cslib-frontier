@@ -18,6 +18,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Frame
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Nat.WordsRoundTrip
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
+import CslibFrontier.Foundations.Data.List.Lookup
 
 /-!
 # Domain records, trace checking, memory events, and verifier definitions
@@ -71,22 +72,6 @@ private theorem length_getD_frames_le (w : List Bool) (i : ℕ) :
         exact (ih (dropDelimited w).length
           (Turing.MultiTapeTM.length_dropDelimited_lt hne) _ i rfl).trans
           (length_dropDelimited_le w)
-
-private theorem ofFn_set {r : ℕ} (regs : Fin r → ℕ) (d : Fin r) (val : ℕ) :
-    (List.ofFn regs).set d.val val = List.ofFn (Function.update regs d val) := by
-  apply List.ext_getElem (by simp)
-  intro j _ hj
-  simp only [List.getElem_ofFn, List.getElem_set]
-  by_cases h : d.val = j
-  · have hjd : (⟨j, by simpa using hj⟩ : Fin r) = d := Fin.ext h.symm
-    simp [h, hjd]
-  · have hne : (⟨j, by simpa using hj⟩ : Fin r) ≠ d := Fin.ne_of_val_ne (Ne.symm h)
-    simp [h, Function.update_of_ne hne]
-
-/-- Deciding equality of `List.ofFn` register lists agrees with deciding `Fin r → ℕ` equality. -/
-public theorem decide_ofFn_eq {r : ℕ} (f g : Fin r → ℕ) [Decidable (f = g)] :
-    decide (List.ofFn f = List.ofFn g) = decide (f = g) :=
-  decide_eq_decide.mpr List.ofFn_inj
 
 end Helpers
 
@@ -172,7 +157,7 @@ register count `r`, and word width `w`. -/
 
 /-- Bit-length upper bound on a single encoded `TraceSnap r` with `pc ≤ pLen` and `w`-bit words. -/
 @[expose] public def additiveTraceSnapBound (pLen r w : ℕ) : ℕ :=
-  2 * Nat.size pLen + r * (2 * w + 1) + 4
+  additiveTraceSnapBoundOfSize (Nat.size pLen) r w
 
 /-- Padded certificate bit-length kernel parameterized by program-counter bit-width `pcSize`,
 register count `r`, word width `w`, and step budget `stepBound`. -/
@@ -182,7 +167,7 @@ register count `r`, word width `w`, and step budget `stepBound`. -/
 /-- Exact padded bit-length bound for a valid trace certificate of at most `stepBound` snapshots
 at word width `w` for a program of length `pLen` with `r` registers. -/
 @[expose] public def additiveCertLen (pLen r w stepBound : ℕ) : ℕ :=
-  2 * stepBound * (2 * additiveTraceSnapBound pLen r w + 1) + 1
+  additiveCertLenOfSize (Nat.size pLen) r w stepBound
 
 /-- Binary polynomial-time computability of `additiveTraceSnapBoundOfSize` in
 `((pcSize, r), w)`. -/
@@ -222,7 +207,7 @@ public theorem length_encTraceSnap_le {pLen r w : ℕ} (snap : TraceSnap r)
   have hregs_len : (encFinFn r encNat snap.regs).length ≤ r * (2 * w + 1) :=
     length_encFinFn_le r encNat snap.regs fun i => length_encNat_le_of_lt_two_pow (hregs i)
   rw [encTraceSnap_apply, encTraceSnapFields, length_encProd]
-  dsimp only [additiveTraceSnapBound]
+  dsimp only [additiveTraceSnapBound, additiveTraceSnapBoundOfSize]
   omega
 
 /-! ### 3. Snapshot decoding, additive transitions, and trace validation -/
@@ -362,7 +347,10 @@ public enc_structure encRawAddInstr : RawAddInstr where
   | .halt i => ⟨9, i.val, 0, 0, 0⟩
   | .rand _ _ => ⟨10, 0, 0, 0, 0⟩
 
-/-- Look up an instruction in a raw program list, returning tag `10` (invalid) out of bounds. -/
+/-- Look up an instruction in a raw program list at `pc`.
+Admissible inputs have `pc < prog.length`; when `prog.length ≤ pc`, returns the sentinel invalid
+instruction `⟨10, 0, 0, 0, 0⟩` (tag `10`). The typed verifier bridges `p[pc]?` to this lookup via
+`rawProgLookup_map`. -/
 @[expose] public def rawProgLookup (prog : List RawAddInstr) (pc : ℕ) : RawAddInstr :=
   prog.getD pc ⟨10, 0, 0, 0, 0⟩
 
@@ -373,8 +361,19 @@ public theorem rawProgLookup_map {r : ℕ} (p : Program .additive r) (pc : ℕ) 
   rw [rawProgLookup, List.getD_eq_getElem?_getD, List.getElem?_map]
   cases p[pc]? <;> rfl
 
-/-- Shared raw register-writing instruction check (tags `0`..`4`: `const`, `copy`, `alu`, `load`).
--/
+/-- Shared raw register-writing instruction check for tags `0`..`4` (`0`: `const`, `1`: `copy`,
+`2`: `add`, `3`: `sub`, `4`: `load`).
+
+Input contract:
+* Admissible opcode tags are `0`..`4`; tags `≥ 5` fall through to the `load` (`else`) branch, so
+  general callers should dispatch through `rawCheckInstr` (which guards `ins.tag < 5`).
+* Intended for bounded register indices `ins.reg1, ins.reg2, ins.reg3 < r` and exact-length
+  snapshots `prev.regs.length = cur.regs.length = r`.
+* Out-of-range behavior: `List.getD ... 0` returns `0` when an index is at least `regs.length`, and
+  `prev.regs.set ins.reg1 newVal` leaves `prev.regs` unchanged when `prev.regs.length ≤ ins.reg1`.
+* Typed verifier bridge: `checkInstr`, `checkInstr_const`, `checkInstr_copy`, `checkInstr_alu`,
+  `checkInstr_load`, and `rawCheckInstr_eq_checkInstrAt` supply bounded `Fin r` indices and
+  exact-length snapshots via `toRawInstr` and `toRawSnap`. -/
 @[expose] public def rawCheckWrite (w : ℕ) (ins : RawAddInstr) (prev cur : RawSnap) : Bool :=
   let v2 := prev.regs.getD ins.reg2 0
   let v3 := prev.regs.getD ins.reg3 0
@@ -392,7 +391,20 @@ public theorem rawProgLookup_map {r : ℕ} (p : Program .additive r) (pc : ℕ) 
     else decide (Fits w v2)
   fitsOk && decide (cur.pc = prev.pc + 1) && decide (cur.regs = prev.regs.set ins.reg1 newVal)
 
-/-- Shared raw control/store instruction check (tags `5`..`8`: `store`, `jump`, `branch`). -/
+/-- Shared raw control and store instruction check for tags `5`..`8` (`5`: `store`, `6`: `jump`,
+`7`: `branch eq`, `8`: `branch lt`).
+
+Input contract:
+* Admissible opcode tags are `5`..`8`; all other tags (including `9` for `halt`, `10` for
+  `rand`/out-of-bounds, and tags `< 5` or `> 10`) return `false`.
+* Intended for bounded register indices `ins.reg1, ins.reg2 < r` and exact-length snapshots
+  `prev.regs.length = cur.regs.length = r`.
+* Out-of-range behavior: `List.getD ... 0` returns `0` when `ins.reg1` or `ins.reg2` is at least
+  `prev.regs.length`.
+* Typed verifier bridge: `checkInstr`, `checkInstr_store`, `checkInstr_jump`,
+  `checkInstr_branch_eq`, `checkInstr_branch_lt`, `checkInstr_halt`, `checkInstr_rand`, and
+  `rawCheckInstr_eq_checkInstrAt` supply bounded `Fin r` indices and exact-length snapshots via
+  `toRawInstr` and `toRawSnap`. -/
 @[expose] public def rawCheckCtrl (w : ℕ) (ins : RawAddInstr) (prev cur : RawSnap) : Bool :=
   let v1 := prev.regs.getD ins.reg1 0
   let v2 := prev.regs.getD ins.reg2 0
@@ -404,18 +416,49 @@ public theorem rawProgLookup_map {r : ℕ} (p : Program .additive r) (pc : ℕ) 
     else false
   stepOk && decide (cur.regs = prev.regs)
 
-/-- Shared raw single-instruction transition check between `prev` and `cur`. -/
+/-- Shared raw single-instruction transition check between `prev` and `cur`.
+
+Input contract:
+* Dispatches `ins.tag < 5` to `rawCheckWrite` (`0`..`4`: `const`, `copy`, `add`, `sub`, `load`) and
+  `5 ≤ ins.tag` to `rawCheckCtrl` (`5`..`8`: `store`, `jump`, `branch eq`, `branch lt`; tag `9`
+  `halt`, tag `10` `rand`/out-of-bounds, and any tag `> 10` return `false`).
+* Intended for bounded register indices `ins.reg1, ins.reg2, ins.reg3 < r` and exact-length
+  snapshots `prev.regs.length = cur.regs.length = r`.
+* Out-of-range behavior: out-of-range `List.getD ... 0` reads return `0`, and out-of-range
+  `List.set` leaves `prev.regs` unchanged.
+* Typed verifier bridge: `checkInstr` and `rawCheckInstr_eq_checkInstrAt` supply bounded `Fin r`
+  indices and exact-length snapshots via `toRawInstr` and `toRawSnap`. -/
 @[expose] public def rawCheckInstr (w : ℕ) (ins : RawAddInstr) (prev cur : RawSnap) : Bool :=
   if ins.tag < 5 then rawCheckWrite w ins prev cur else rawCheckCtrl w ins prev cur
 
-/-- Shared raw memory-event extractor for `load` (tag `4`) and `store` (tag `5`). -/
+/-- Shared raw memory-event extractor for `load` (tag `4`) and `store` (tag `5`).
+
+Input contract:
+* Admissible memory-access tags are `4` (`load`, read event) and `5` (`store`, write event); all
+  other tags return `[]`.
+* Intended for bounded register indices `ins.reg1, ins.reg2 < r` and exact-length snapshots
+  `prev.regs.length = cur.regs.length = r`.
+* Out-of-range behavior: out-of-range `List.getD ... 0` reads return `0`.
+* Typed verifier bridge: `stepMemEvents`, `stepMemEvents_load`, `stepMemEvents_store`, and
+  `rawStepMemEvents_eq` supply bounded `Fin r` indices and exact-length snapshots via `toRawInstr`
+  and `toRawSnap`. -/
 @[expose] public def rawStepMemEvents (time : ℕ) (ins : RawAddInstr) (prev cur : RawSnap) :
     List MemEvent :=
   if ins.tag = 4 then [⟨prev.regs.getD ins.reg2 0, time, false, cur.regs.getD ins.reg1 0⟩]
   else if ins.tag = 5 then [⟨prev.regs.getD ins.reg1 0, time, true, prev.regs.getD ins.reg2 0⟩]
   else []
 
-/-- Shared raw halt output-register extractor (tag `9`). -/
+/-- Shared raw halt output-register extractor for tag `9` (`halt`).
+
+Input contract:
+* Returns `some (last.regs.getD ins.reg1 0)` when `ins.tag = 9`, and `none` for every other tag
+  (including `10` for `rand`/out-of-bounds).
+* Intended for a bounded register index `ins.reg1 < r` and exact-length snapshot
+  `last.regs.length = r`.
+* Out-of-range behavior: when `ins.tag = 9` and `last.regs.length ≤ ins.reg1`, `List.getD ... 0`
+  defaults to `0` so the result is `some 0`.
+* Typed verifier bridge: `haltOutputRegAt`, `haltOutputRegAt_eq`, and `rawHaltOutputReg_eq` supply
+  bounded `Fin r` indices and exact-length snapshots via `toRawInstr` and `toRawSnap`. -/
 @[expose] public def rawHaltOutputReg (ins : RawAddInstr) (last : RawSnap) : Option ℕ :=
   if ins.tag = 9 then some (last.regs.getD ins.reg1 0) else none
 
@@ -439,7 +482,7 @@ delegating to the shared raw extractor `rawStepMemEvents`. -/
         decide (cur.regs = Function.update prev.regs d v)) := by
   rw [Bool.eq_iff_iff]
   dsimp only [checkInstr, rawCheckInstr, rawCheckWrite, toRawInstr, toRawSnap]
-  simp [ofFn_set]
+  simp [List.set_ofFn]
 
 /-- Typed equation for `checkInstr` on `copy`. -/
 @[simp] public theorem checkInstr_copy {r : ℕ} (w : ℕ) (d s : Fin r)
@@ -449,7 +492,7 @@ delegating to the shared raw extractor `rawStepMemEvents`. -/
         decide (cur.regs = Function.update prev.regs d (prev.regs s))) := by
   rw [Bool.eq_iff_iff]
   dsimp only [checkInstr, rawCheckInstr, rawCheckWrite, toRawInstr, toRawSnap]
-  simp [ofFn_set]
+  simp [List.set_ofFn]
 
 /-- Typed equation for `checkInstr` on `alu`. -/
 @[simp] public theorem checkInstr_alu {r : ℕ} (w : ℕ) (f : Basis.additive.Op) (d : Fin r)
@@ -459,7 +502,7 @@ delegating to the shared raw extractor `rawStepMemEvents`. -/
         decide (cur.regs = Function.update prev.regs d (additiveOpEval f args prev.regs))) := by
   rw [Bool.eq_iff_iff]
   dsimp only [checkInstr, rawCheckInstr, rawCheckWrite, toRawInstr, toRawSnap, additiveOpEval]
-  by_cases hadd : f.val = .bin .add <;> simp [hadd, ofFn_set]
+  by_cases hadd : f.val = .bin .add <;> simp [hadd, List.set_ofFn]
 
 /-- Typed equation for `checkInstr` on `load`. -/
 @[simp] public theorem checkInstr_load {r : ℕ} (w : ℕ) (d a : Fin r)
@@ -469,7 +512,7 @@ delegating to the shared raw extractor `rawStepMemEvents`. -/
         decide (cur.regs = Function.update prev.regs d (cur.regs d))) := by
   rw [Bool.eq_iff_iff]
   dsimp only [checkInstr, rawCheckInstr, rawCheckWrite, toRawInstr, toRawSnap]
-  simp [ofFn_set]
+  simp [List.set_ofFn]
 
 /-- Typed equation for `checkInstr` on `store`. -/
 @[simp] public theorem checkInstr_store {r : ℕ} (w : ℕ) (a s : Fin r)
@@ -618,17 +661,11 @@ public theorem haltOutputRegAt_eq {r : ℕ} (last : TraceSnap r) (idx : ℕ)
   · cases p[last.pc - idx]? with
     | none => rfl
     | some ins =>
-      rcases ins with (o | _ | c | i | _)
-      · rcases o with (_ | _ | ⟨f, _, _⟩ | _ | _)
-        · rfl
-        · rfl
-        · by_cases hadd : f.val = .bin .add <;> simp [rawHaltOutputReg, toRawInstr, hadd]
-        · rfl
-        · rfl
-      · rfl
+      rcases ins with (o | _ | c | i | _) <;> try rfl
+      · rcases o with (_ | _ | ⟨f, _, _⟩ | _ | _) <;> try rfl
+        by_cases hadd : f.val = .bin .add <;> simp [rawHaltOutputReg, toRawInstr, hadd]
       · cases c <;> rfl
       · simp [rawHaltOutputReg, toRawInstr, toRawSnap]
-      · rfl
   · rfl
 
 /-- Raw instruction check at `prev.pc` agrees with `checkInstrAt`. -/

@@ -80,7 +80,7 @@ private theorem ramtime_additive_param_bounds {r : ℕ} (p : Program .additive r
     have h1kL : 1 ≤ (k + 3) * L := by nlinarith
     have hs1 : additiveTraceSnapBound p.length r wb ≤
         (2 * Nat.size p.length + 2 * r + 8) * (wb + 1) := by
-      dsimp only [additiveTraceSnapBound]
+      dsimp only [additiveTraceSnapBound, additiveTraceSnapBoundOfSize]
       nlinarith
     have hs2 : 2 * additiveTraceSnapBound p.length r wb + 1 ≤
         4 * (2 * Nat.size p.length + 2 * r + 8) * ((k + 3) * L) := by nlinarith
@@ -90,7 +90,7 @@ private theorem ramtime_additive_param_bounds {r : ℕ} (p : Program .additive r
     have hm := (Nat.mul_le_mul (Nat.mul_le_mul_left 2 hstep_le) hs2).trans_eq
       (by dsimp only [U]; ring :
         2 * (2 * (c + 1) * M) * (4 * (2 * Nat.size p.length + 2 * r + 8) * ((k + 3) * L)) = 16 * U)
-    dsimp only [additiveCertLen]
+    dsimp only [additiveCertLen, additiveCertLenOfSize, additiveTraceSnapBound] at hm ⊢
     have : 17 * (c + 1) * (k + 3) * (2 * Nat.size p.length + 2 * r + 8) * (M * L) = 17 * U := by
       dsimp only [U]
       ring

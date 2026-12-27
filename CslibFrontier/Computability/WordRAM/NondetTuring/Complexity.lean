@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.WordRAM.NondetTuring.Defs
 import CslibFrontier.Computability.WordRAM.NondetTuring.CoreQuery
 import CslibFrontier.Computability.WordRAM.Native
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.ListLength
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.BigO.StreamBatch
 
 /-!
@@ -97,6 +98,10 @@ private theorem core_checkMemSorted :
     (fun qc e he => (hmax qc e he).trans (Nat.mul_le_mul_right _ (by omega)))
   exact h.of_enc_eq fun _ => rfl
 
+private theorem core_bt_le_W (qc : CoreIn) : (qc.1.stepBound + 1).size ≤ coreW qc :=
+  (Nat.size_le_size (by dsimp only [coreN]; omega : qc.1.stepBound + 1 ≤ coreN qc)).trans
+    (by dsimp only [coreW]; omega)
+
 private theorem core_keyMem_inO :
     ∃ dk, ∀ {D1 Kev : ℕ}, 2 ≤ D1 → 1 ≤ Kev →
       CoreComp (fun qc => (qc.1.stepBound + 1).size) encUnary D1 →
@@ -120,9 +125,7 @@ private theorem core_keyMem_inO :
   dsimp only
   have hT := coreT_mono_exp (le_max_left D1 dk) qc
   have h1W := coreW_pos qc
-  have hbt : (qc.1.stepBound + 1).size ≤ coreW qc :=
-    (Nat.size_le_size (by dsimp only [coreN]; omega : qc.1.stepBound + 1 ≤ coreN qc)).trans
-      (by dsimp only [coreW]; omega)
+  have hbt := core_bt_le_W qc
   have hm := listMax_le (hmax_ev qc)
   have hlen5 : (evFn qc).length + 1 ≤ 5 * coreN qc := by
     have := hlen_ev qc
@@ -165,9 +168,7 @@ private theorem memEventKey_pair_len_le {Kev : ℕ} {qc : CoreIn}
   have := encMemEvent_addr_length_le e
   have := hmax e he
   have := coreW_pos qc
-  have : (qc.1.stepBound + 1).size ≤ coreW qc :=
-    (Nat.size_le_size (by dsimp only [coreN]; omega : qc.1.stepBound + 1 ≤ coreN qc)).trans
-      (by dsimp only [coreW]; omega)
+  have := core_bt_le_W qc
   nlinarith
 
 private theorem core_radixSort_memEvents_inO {D1 : ℕ} (hD1 : 2 ≤ D1) :
@@ -193,20 +194,15 @@ private theorem core_radixSort_memEvents_inO {D1 : ℕ} (hD1 : 2 ≤ D1) :
     (M := fun q => listMax (fun p => (encProd encBits encMemEvent p).length) q.2)
     fun _ _ hp => le_listMax (f := fun p => (encProd encBits encMemEvent p).length) hp
   let Dr := max (max (max D1 dk) db) (dr + 1)
-  have hDk_Dr : max D1 dk ≤ Dr := (le_max_left _ _).trans (le_max_left _ _)
-  have hD1_Dr : D1 ≤ Dr := (le_max_left D1 dk).trans hDk_Dr
-  have hDr2 : 2 ≤ Dr := hD1.trans hD1_Dr
-  have hD1b_Dr : max D1 db ≤ Dr := max_le hD1_Dr ((le_max_right _ _).trans (le_max_left _ _))
-  have hdr1_Dr : dr + 1 ≤ Dr := le_max_right _ _
-  have hdr_Dr : dr ≤ Dr := (Nat.le_succ _).trans hdr1_Dr
-  refine ⟨Dr, hD1_Dr, fun {Kev} hKev hbtW hw evFn hev hlen_ev hmax_ev => ?_⟩
-  have hbt_le : ∀ qc : CoreIn, (qc.1.stepBound + 1).size ≤ coreW qc := fun qc =>
-    (Nat.size_le_size (by dsimp only [coreN]; omega : qc.1.stepBound + 1 ≤ coreN qc)).trans
-      (by dsimp only [coreW]; omega)
+  have hDr : D1 ≤ Dr ∧ max D1 dk ≤ Dr ∧ max D1 db ≤ Dr ∧ dr + 1 ≤ Dr := by
+    dsimp only [Dr]
+    omega
+  have hDr2 : 2 ≤ Dr := hD1.trans hDr.1
+  refine ⟨Dr, hDr.1, fun {Kev} hKev hbtW hw evFn hev hlen_ev hmax_ev => ?_⟩
   have haddB := (haddP (core_prod_same hD1 hbtW hw) (K := 4) fun qc => by
     rw [length_encProd, encUnary_apply, List.length_replicate]
     dsimp only
-    linarith [hbt_le qc, core_wLen_le_W qc, coreW_pos qc]).of_enc_eq
+    linarith [core_bt_le_W qc, core_wLen_le_W qc, coreW_pos qc]).of_enc_eq
     (g := fun qc => (qc.1.stepBound + 1).size + qc.1.w) fun _ => rfl
   let M := 16 * (3 * Kev + 6) ^ Dr + 160 * Kev + 256
   suffices hbd : ∀ qc, _ ∧ _ from
@@ -217,8 +213,8 @@ private theorem core_radixSort_memEvents_inO {D1 : ℕ} (hD1 : 2 ≤ D1) :
   set keyed := (evFn qc).map fun e => (memEventKey (qc.1.stepBound + 1).size e, e)
   set mEv := listMax (fun p => (encProd encBits encMemEvent p).length) keyed
   have h1W := coreW_pos qc
-  have hbt := hbt_le qc
   have hbw : (qc.1.stepBound + 1).size + qc.1.w + 1 ≤ 2 * coreW qc := by
+    have hbt := core_bt_le_W qc
     unfold coreW at hbt ⊢
     omega
   have hsz_bw : (encNat ((qc.1.stepBound + 1).size + qc.1.w)).length ≤ 2 * coreW qc :=
@@ -228,44 +224,40 @@ private theorem core_radixSort_memEvents_inO {D1 : ℕ} (hD1 : 2 ≤ D1) :
     (show (encNat ((qc.1.stepBound + 1).size + qc.1.w)).length + mEv + 1 ≤
       (3 * Kev + 6) * coreW qc by nlinarith)
   have hNW := coreNW_le_coreT (D := Dr) (by omega) qc
-  have hKdr : (3 * Kev + 6) ^ dr ≤ (3 * Kev + 6) ^ Dr := Nat.pow_le_pow_right (by omega) hdr_Dr
+  have hKdr : (3 * Kev + 6) ^ dr ≤ (3 * Kev + 6) ^ Dr :=
+    Nat.pow_le_pow_right (by omega) (by omega)
   have hlen5 : (evFn qc).length + 1 ≤ 5 * coreN qc := by linarith [hlen_ev qc, coreN_pos qc]
-  have h1 : ((evFn qc).length + 1) *
-      ((encNat ((qc.1.stepBound + 1).size + qc.1.w)).length + mEv + 1) ^ dr + 1 ≤
-      6 * ((3 * Kev + 6) ^ dr * (coreN qc * (coreW qc) ^ dr)) := by
-    have := Nat.mul_pos (Nat.one_le_pow dr (3 * Kev + 6) (by omega))
-      (Nat.mul_pos (coreN_pos qc) (Nat.one_le_pow dr (coreW qc) h1W))
-    nlinarith [Nat.add_le_add_right (Nat.mul_le_mul hlen5 hpow) 1]
   have hrad1 : ((qc.1.stepBound + 1).size + qc.1.w + 1) * (((evFn qc).length + 1) *
       ((encNat ((qc.1.stepBound + 1).size + qc.1.w)).length + mEv + 1) ^ dr + 1) ≤
-      12 * ((3 * Kev + 6) ^ Dr * coreT Dr qc) :=
-    ((Nat.mul_le_mul hbw h1).trans_eq (by rw [pow_succ']; ring :
-      2 * coreW qc * (6 * ((3 * Kev + 6) ^ dr * (coreN qc * (coreW qc) ^ dr))) =
-        12 * ((3 * Kev + 6) ^ dr * (coreN qc * (coreW qc) ^ (dr + 1))))).trans
-      (Nat.mul_le_mul_left 12 (Nat.mul_le_mul hKdr ((Nat.mul_le_mul_left _
-        (Nat.pow_le_pow_right h1W hdr1_Dr)).trans (Nat.le_add_left _ _))))
+      12 * ((3 * Kev + 6) ^ Dr * coreT Dr qc) := by
+    have h1 : ((evFn qc).length + 1) *
+        ((encNat ((qc.1.stepBound + 1).size + qc.1.w)).length + mEv + 1) ^ dr + 1 ≤
+        6 * ((3 * Kev + 6) ^ dr * (coreN qc * (coreW qc) ^ dr)) := by
+      have := Nat.mul_pos (Nat.one_le_pow dr (3 * Kev + 6) (by omega))
+        (Nat.mul_pos (coreN_pos qc) (Nat.one_le_pow dr (coreW qc) h1W))
+      nlinarith [Nat.add_le_add_right (Nat.mul_le_mul hlen5 hpow) 1]
+    exact ((Nat.mul_le_mul hbw h1).trans_eq (by
+      rw [pow_succ']
+      ring)).trans (Nat.mul_le_mul_left 12 (Nat.mul_le_mul hKdr ((Nat.mul_le_mul_left _
+        (Nat.pow_le_pow_right h1W hDr.2.2.2)).trans (Nat.le_add_left _ _))))
   have hrad2 : ((evFn qc).length + 1) * (mEv + 1) ≤ (32 * Kev + 32) * coreT Dr qc :=
     ((Nat.mul_le_mul hlen5 (by nlinarith : mEv + 1 ≤ (4 * Kev + 4) * coreW qc)).trans_eq
       (by ring : 5 * coreN qc * ((4 * Kev + 4) * coreW qc) =
         (20 * Kev + 20) * (coreN qc * coreW qc))).trans (Nat.mul_le_mul (by omega) hNW)
   have hrad3 := hpow.trans (Nat.mul_le_mul hKdr
-    ((Nat.pow_le_pow_right h1W hdr_Dr).trans (coreW_pow_le_coreT qc)))
+    ((Nat.pow_le_pow_right h1W (by omega : dr ≤ Dr)).trans (coreW_pow_le_coreT qc)))
   have hpair_in : (encProd encNat encRList ((qc.1.stepBound + 1).size + qc.1.w, keyed)).length ≤
       (36 * Kev + 42) * coreT Dr qc := by
     rw [length_encProd]
-    dsimp only
     have hl1 := core_encList_le (encProd encBits encMemEvent) (D := Dr) (cN := 4)
-      (K := 3 * Kev + 3) (by omega) (by omega)
-      (by simpa only [List.length_map] using hlen_ev qc)
+      (K := 3 * Kev + 3) (by omega) (by omega) (by simpa only [List.length_map] using hlen_ev qc)
       fun _ hp => memEventKey_pair_len_le (hmax_ev qc) hp
-    have hw_T := (Nat.le_self_pow (Nat.ne_of_gt (Nat.lt_of_lt_of_le Nat.zero_lt_two hDr2)) _).trans
-      (coreW_pow_le_coreT (D := Dr) qc)
-    have : (36 * Kev + 42) * coreT Dr qc =
-        3 * 4 * (3 * Kev + 3) * coreT Dr qc + 6 * coreT Dr qc := by ring
+    have hw_T := (Nat.le_self_pow (by omega : Dr ≠ 0) _).trans (coreW_pow_le_coreT (D := Dr) qc)
+    dsimp only
     nlinarith
   have hin := core_in_le hDr2 qc
-  have hT1 := coreT_mono_exp hD1b_Dr qc
-  have hTk := coreT_mono_exp hDk_Dr qc
+  have hT1 := coreT_mono_exp hDr.2.2.1 qc
+  have hTk := coreT_mono_exp hDr.2.1 qc
   have hsp : (16 * (3 * Kev + 6) ^ Dr + 160 * Kev + 256) * (coreT Dr qc + 1) =
       16 * ((3 * Kev + 6) ^ Dr * coreT Dr qc) + (32 * Kev + 32) * coreT Dr qc +
         3 * ((36 * Kev + 42) * coreT Dr qc) + 20 * Kev * coreT Dr qc + 98 * coreT Dr qc +
@@ -371,16 +363,14 @@ private theorem core_outChecks_inO :
     core_lift (max_le_max_left Dct ((le_max_right _ _).trans (le_max_left _ _))) hleftCond0,
     core_lift (max_le_max_left Dct (le_max_right _ _)) hrightCond0⟩
 
-private theorem core_allMemEvents_inO {Dl : ℕ} (hDl2 : 2 ≤ Dl) :
-    ∃ D1, Dl ≤ D1 ∧ ∀ {r : ℕ} (p : Program .additive r),
-      CoreComp (fun qc => qc.1.input) (encList encNat) Dl →
-      CoreComp (fun qc => qc.1.input.length) encNat Dl →
-      CoreComp (fun qc => qc.1.outSpec.isLeft) encBool Dl →
-      CoreComp (fun qc => qc.1.outSpec.getRight?.getD []) (encList encNat) Dl →
-      CoreComp (fun qc => (qc.1.outSpec.getRight?.getD []).length) encNat Dl →
-      CoreComp (coreSafeSnaps p) (encList (encTraceSnap r)) Dl →
-      CoreComp (fun qc => (coreSafeSnaps p qc).length) encNat Dl →
-      CoreComp (fun qc => (coreHaltFn p qc).getD 0) encNat Dl →
+private theorem core_allMemEvents_inO {Dct : ℕ} (hDct2 : 2 ≤ Dct) :
+    ∃ D1, Dct ≤ D1 ∧ ∀ {r : ℕ} (p : Program .additive r),
+      CoreComp (fun qc => qc.1.input) (encList encNat) Dct →
+      CoreComp (fun qc => qc.1.outSpec.isLeft) encBool Dct →
+      CoreComp (fun qc => qc.1.outSpec.getRight?.getD []) (encList encNat) Dct →
+      CoreComp (coreSafeSnaps p) (encList (encTraceSnap r)) Dct →
+      CoreComp (fun qc => (coreSafeSnaps p qc).length) encNat Dct →
+      CoreComp (fun qc => (coreHaltFn p qc).getD 0) encNat Dct →
       (∀ qc, (coreSafeSnaps p qc).length ≤ qc.1.stepBound) →
       (∀ qc s, s ∈ coreSafeSnaps p qc →
         (encTraceSnap r s).length ≤ coreKsnap p.length r * coreW qc) →
@@ -401,21 +391,21 @@ private theorem core_allMemEvents_inO {Dl : ℕ} (hDl2 : 2 ≤ Dl) :
   obtain ⟨dmb1, hmbT⟩ := core_memBlock_inO true
   obtain ⟨dmb2, hmbF⟩ := core_memBlock_inO false
   obtain ⟨dtr, htrAll⟩ := core_traceMemEvents_inO
-  let D1 := max Dl (max dmb1 (max dmb2 dtr))
-  have hD1_ge2 : 2 ≤ D1 := hDl2.trans (le_max_left _ _)
-  refine ⟨D1, le_max_left _ _, fun {r} p hinp hlenInp hisLeft houtList hlenOut hsafeSnaps
+  let D1 := max Dct (max dmb1 (max dmb2 dtr))
+  have hD1_ge2 : 2 ≤ D1 := hDct2.trans (le_max_left _ _)
+  refine ⟨D1, le_max_left _ _, fun {r} p hinp hisLeft houtList hsafeSnaps
       hsnapsLen hvW hsafeSnaps_len hsafeSnaps_elem hv_len hol_len hol_max => ?_⟩
   dsimp only
-  have hinitEv0 := hmbT (K := 1) hDl2
-    (core_const 0 hDl2) (core_const 0 hDl2) hinp hlenInp
+  have hinitEv0 := hmbT (K := 1) hDct2
+    (core_const 0 hDct2) (core_const 0 hDct2) hinp
     (fun _ => by simp) (fun _ => by simp)
     (fun qc => by dsimp only [Function.comp_apply, coreN]; omega)
     (fun qc => by dsimp only [Function.comp_apply, coreW]; omega)
   have hlistOutEv0 := hmbF (K := coreKsnap p.length r + 1)
-    hDl2 hvW hsnapsLen houtList hlenOut hv_len
+    hDct2 hvW hsnapsLen houtList hv_len
     (fun qc => core_natLen_le_W (by have := hsafeSnaps_len qc; dsimp only [coreN]; omega))
     hol_len hol_max
-  obtain ⟨htrace_bd, htraceEv0⟩ := htrAll p hDl2 hsafeSnaps hsafeSnaps_len hsafeSnaps_elem
+  obtain ⟨htrace_bd, htraceEv0⟩ := htrAll p hDct2 hsafeSnaps hsafeSnaps_len hsafeSnaps_elem
   have hextraEvW := core_ite hD1_ge2 (core_lift (le_max_left _ _) hisLeft) (core_const [] hD1_ge2)
     (core_lift (D := D1) (by omega) hlistOutEv0)
   have hevAllW := (((core_lift (D := D1) (by omega) hinitEv0).append
@@ -455,17 +445,12 @@ private theorem computableInO_verifyAdditiveCore :
     ∃ d, ∀ {r : ℕ} (p : Program .additive r), CoreComp (fun qc =>
         verifyAdditiveCore p qc.1.w qc.1.input qc.1.stepBound qc.1.outSpec qc.2) encBool d := by
   obtain ⟨Dct, hDct2, hpreAll⟩ := core_pre_snaps_halt
-  obtain ⟨dlNat, hlenNat⟩ := core_listLength encNat
-  obtain ⟨dlSnap, hlenSnap⟩ := core_traceSnaps_length
-  let Dl := max (max Dct dlNat) dlSnap
-  have hDct_l : Dct ≤ Dl := (le_max_left _ _).trans (le_max_left _ _)
-  have hDl2 : 2 ≤ Dl := hDct2.trans hDct_l
   obtain ⟨dbt, hbtP⟩ := core_poly_of_coreW
     (by open MultiTapeTM.ComputableInPolyTime in exact binary_size.comp (binary_add' id' (const 1)))
-  obtain ⟨dEv, hDl_ev, hevAllP⟩ := core_allMemEvents_inO hDl2
+  obtain ⟨dEv, hDct_ev, hevAllP⟩ := core_allMemEvents_inO hDct2
   obtain ⟨doc, hocP⟩ := core_outChecks_inO
   let D1 := max dEv (max dbt doc)
-  have hDct1 : Dct ≤ D1 := hDct_l.trans (hDl_ev.trans (le_max_left _ _))
+  have hDct1 : Dct ≤ D1 := hDct_ev.trans (le_max_left _ _)
   have hD1_ge2 : 2 ≤ D1 := hDct2.trans hDct1
   obtain ⟨Dfinal, hD1_fin, hsortAllP⟩ := core_sortAndCheck_inO hD1_ge2
   have hDf2 : 2 ≤ Dfinal := hD1_ge2.trans hD1_fin
@@ -499,28 +484,15 @@ private theorem computableInO_verifyAdditiveCore :
       | inr _ =>
         dsimp only [coreW, outSpecMaxBits, Option.getD_some, Sum.getRight?]
         omega
-  have hlenInp0 := hlenNat (K := 1) hDct2 hinp
-    (fun qc => by dsimp only [Function.comp_apply, coreN]; omega)
-    (fun qc a ha => by
-      dsimp only [Function.comp_apply] at ha
-      have := le_listMax (f := fun x => (encNat x).length) ha
-      dsimp only [coreW]
-      omega)
-  have hlenOut0 := hlenNat (K := 1) hDct2 houtList hol_len fun qc a ha => by
-    simpa only [one_mul] using (le_listMax (f := fun x => (encNat x).length) ha).trans (hol_max qc)
-  have hsnapsLen0 := hlenSnap (K := coreKsnap p.length r) hDct2 hsafeSnapsW
-    (fun qc => by have := hsafeSnaps_len qc; dsimp only [coreN]; omega) hsafeSnaps_elem
-  have hlenInpW := core_lift (D := Dl) (le_max_left _ _) hlenInp0
-  have hlenOutW := core_lift (D := Dl) (le_max_left _ _) hlenOut0
-  have hsnapsLenW := core_lift (D := Dl) (max_le hDct_l (le_max_right _ _)) hsnapsLen0
-  have hbtW0 := hbtP (core_lift hDct_l hsb) (K := 1)
+  have hlenInpW := (MultiTapeTM.ComputableInOWithOutput.listLengthBin encNat).comp_linear hinp
+  have hlenOutW := (MultiTapeTM.ComputableInOWithOutput.listLengthBin encNat).comp_linear houtList
+  have hsnapsLenW :=
+    (MultiTapeTM.ComputableInOWithOutput.listLengthBin (encTraceSnap r)).comp_linear hsafeSnapsW
+  have hbtW0 := hbtP hsb (K := 1)
     fun qc => by simpa using core_natLen_le_W (qc := qc) (by dsimp only [coreN]; omega)
-  obtain ⟨hevAll0, hev_len, hev_elem⟩ := hevAllP p
-    (core_lift hDct_l hinp) hlenInpW (core_lift hDct_l hisLeft) (core_lift hDct_l houtList)
-    hlenOutW (core_lift hDct_l hsafeSnapsW) hsnapsLenW (core_lift hDct_l hvW)
+  obtain ⟨hevAll0, hev_len, hev_elem⟩ := hevAllP p hinp hisLeft houtList hsafeSnapsW hsnapsLenW hvW
     hsafeSnaps_len hsafeSnaps_elem hv_len hol_len hol_max
-  obtain ⟨hfitIn0, hleftCond0, hrightCond0⟩ := hocP p hDl2
-    (core_lift hDct_l hw) (core_lift hDct_l hvW) (core_lift hDct_l houtVal) hlenInpW hlenOutW
+  obtain ⟨hfitIn0, hleftCond0, hrightCond0⟩ := hocP p hDct2 hw hvW houtVal hlenInpW hlenOutW
     hv_len hol_len
   have hsortAll := hsortAllP (show 1 ≤ 16 * coreKsnap p.length r + 64 by omega)
     (core_lift (by omega) hbtW0) (core_lift hDct1 hw) _ (core_lift (le_max_left _ _) hevAll0)
