@@ -9,7 +9,9 @@ module
 
 public import CslibFrontier.Foundations.LinearAlgebra.Tensor.Party.ModularComparison
 
+import CslibFrontier.Foundations.Algebra.FiniteMagnitude
 import Mathlib.Algebra.Order.BigOperators.Ring.Finset
+import Mathlib.Data.Fintype.Order
 
 /-!
 # Modular comparison is a preorder containing rational restriction
@@ -40,6 +42,7 @@ which is below `2 ^ (-c n)` for a large constant `H`. The rounded entries have h
   to dyadic entries.
 * `Cslib.PartyTensor.ModularLe.trans`: modular comparison is transitive.
 * `Cslib.PartyTensor.ModularLe.of_le`: restriction over the rationals is a modular comparison.
+* `Cslib.PartyTensor.instIsPreorderModularLe`: modular comparison is a preorder.
 
 ## References
 
@@ -49,6 +52,13 @@ which is below `2 ^ (-c n)` for a large constant `H`. The rounded entries have h
 public section
 
 namespace Cslib
+
+/-- A sum of rationals that become integral after multiplication by `2 ^ h` becomes integral
+after multiplication by `2 ^ h`. -/
+private theorem exists_sum_mul_eq_int {ι : Type*} (s : Finset ι) {h : ℕ} {f : ι → ℚ}
+    (hf : ∀ i ∈ s, ∃ z : ℤ, f i * 2 ^ h = z) : ∃ z : ℤ, (∑ i ∈ s, f i) * 2 ^ h = z := by
+  choose! z hz using hf
+  exact ⟨∑ i ∈ s, z i, by rw [Finset.sum_mul]; push_cast; exact Finset.sum_congr rfl hz⟩
 
 namespace IsDyadicOfHeight
 
@@ -67,10 +77,6 @@ theorem zero (h : ℕ) : IsDyadicOfHeight h 0 :=
 /-- One has every height. -/
 theorem one (h : ℕ) : IsDyadicOfHeight h 1 :=
   ⟨⟨2 ^ h, by simp⟩, by simpa using one_le_pow₀ (one_le_two : (1 : ℚ) ≤ 2)⟩
-
-/-- An integer has height `h` if it is at most `2 ^ h` in absolute value. -/
-theorem intCast (z : ℤ) {h : ℕ} (hz : |(z : ℚ)| ≤ 2 ^ h) : IsDyadicOfHeight h z :=
-  ⟨⟨z * 2 ^ h, by push_cast; ring⟩, hz⟩
 
 /-- Heights add under multiplication. -/
 theorem mul {h₁ h₂ : ℕ} {a b : ℚ} (ha : IsDyadicOfHeight h₁ a) (hb : IsDyadicOfHeight h₂ b) :
@@ -95,13 +101,6 @@ theorem prod {ι : Type*} (s : Finset ι) {h : ℕ} {f : ι → ℚ}
     rw [Finset.prod_insert ha, Finset.card_insert_of_notMem ha, add_mul, one_mul, add_comm]
     exact (hf a (Finset.mem_insert_self a s)).mul
       (ih fun i hi => hf i (Finset.mem_insert_of_mem hi))
-
-/-- A sum of rationals that become integral after multiplication by `2 ^ h` becomes integral
-after multiplication by `2 ^ h`. -/
-theorem exists_sum_mul_eq_int {ι : Type*} (s : Finset ι) {h : ℕ} {f : ι → ℚ}
-    (hf : ∀ i ∈ s, ∃ z : ℤ, f i * 2 ^ h = z) : ∃ z : ℤ, (∑ i ∈ s, f i) * 2 ^ h = z := by
-  choose! z hz using hf
-  exact ⟨∑ i ∈ s, z i, by rw [Finset.sum_mul]; push_cast; exact Finset.sum_congr rfl hz⟩
 
 /-- Rounding down to a multiple of `2 ^ (-h)` gives a dyadic number of height at most `h`
 within `2 ^ (-h)`, provided `|q| + 1 ≤ 2 ^ h`. -/
@@ -149,7 +148,7 @@ theorem comp [∀ p, Fintype (Y p)] {g : LocalMap ℚ Y Z} {f : LocalMap ℚ X Y
   intro p z x
   change Cslib.IsDyadicOfHeight _ (∑ y, g.matrix p z y * f.matrix p y x)
   have hterm (y : Y p) := ((hg p z y).mul (hf p y x)).mono (Nat.le_add_right (h₁ + h₂) k)
-  refine ⟨Cslib.IsDyadicOfHeight.exists_sum_mul_eq_int _ fun y _ => (hterm y).1, ?_⟩
+  refine ⟨Cslib.exists_sum_mul_eq_int _ fun y _ => (hterm y).1, ?_⟩
   calc |∑ y, g.matrix p z y * f.matrix p y x| ≤ ∑ y, |g.matrix p z y * f.matrix p y x| :=
         abs_sum_le_sum_abs _ _
     _ ≤ ∑ _y : Y p, (2 : ℚ) ^ (h₁ + h₂) := sum_le_sum fun y _ => ((hg p z y).mul (hf p y x)).2
@@ -173,25 +172,12 @@ end IsDyadicOfHeight
 
 variable [Fintype I] [DecidableEq I]
 
-/-- Restriction is additive in the tensor. -/
-theorem eval_add [∀ p, Fintype (X p)] (f : LocalMap ℚ X Y) (s t : (∀ p, X p) → ℚ) :
-    f.eval (fun x => s x + t x) = fun y => f.eval s y + f.eval t y := by
-  funext y
-  simp only [eval, mul_add, sum_add_distrib]
-
-/-- Restriction commutes with scaling the tensor. -/
-theorem eval_const_mul [∀ p, Fintype (X p)] (f : LocalMap ℚ X Y) (a : ℚ) (t : (∀ p, X p) → ℚ) :
-    f.eval (fun x => a * t x) = fun y => a * f.eval t y := by
-  funext y
-  simp only [eval, mul_sum]
-  exact sum_congr rfl fun _ _ => by ring
-
 /-- A restriction with entries of height at most `h` maps an integral tensor to a tensor that
 becomes integral after multiplication by `2 ^ (|I| h)`. -/
 theorem IsDyadicOfHeight.exists_eval_mul_eq_int [∀ p, Fintype (X p)] {f : LocalMap ℚ X Y} {h : ℕ}
     (hf : f.IsDyadicOfHeight h) {t : (∀ p, X p) → ℚ} (ht : ∀ x, ∃ z : ℤ, t x = z)
     (y : ∀ p, Y p) : ∃ z : ℤ, f.eval t y * 2 ^ (Fintype.card I * h) = z := by
-  refine Cslib.IsDyadicOfHeight.exists_sum_mul_eq_int _ fun x _ => ?_
+  refine Cslib.exists_sum_mul_eq_int _ fun x _ => ?_
   obtain ⟨w, hw⟩ := (Cslib.IsDyadicOfHeight.prod univ fun p _ => hf p (y p) (x p)).1
   obtain ⟨z, hz⟩ := ht x
   rw [card_univ] at hw
@@ -372,47 +358,11 @@ theorem ModularLe.trans {X Y Z : PartyTensor ℚ I} (hXY : ModularLe X Y) (hYZ :
     _ ≤ 2 ^ (ε * n) := Real.rpow_le_rpow_of_exponent_le one_le_two
         (by nlinarith [mul_nonneg (sub_nonneg.2 hε2) hn0])
 
-/-- A product of factors at most `a ≥ 1` in absolute value moves by at most `|s| a ^ |s| δ` when
-every factor moves by at most `δ`. -/
-private theorem abs_prod_sub_prod_le {ι : Type*} (s : Finset ι) {u v : ι → ℚ} {a δ : ℚ}
-    (ha : 1 ≤ a) (hu : ∀ i ∈ s, |u i| ≤ a) (hv : ∀ i ∈ s, |v i| ≤ a)
-    (huv : ∀ i ∈ s, |u i - v i| ≤ δ) :
-    |∏ i ∈ s, u i - ∏ i ∈ s, v i| ≤ s.card * a ^ s.card * δ := by
-  classical
-  induction s using Finset.induction_on with
-  | empty => simp
-  | insert j s hj ih =>
-    have hδ : 0 ≤ δ := (abs_nonneg _).trans (huv j (mem_insert_self j s))
-    have ih := ih (fun i hi => hu i (mem_insert_of_mem hi))
-      (fun i hi => hv i (mem_insert_of_mem hi))
-      (fun i hi => huv i (mem_insert_of_mem hi))
-    have hvs : |∏ i ∈ s, v i| ≤ a ^ s.card := by
-      rw [abs_prod]
-      exact (prod_le_prod₀ (fun _ _ => abs_nonneg _)
-        fun i hi => hv i (mem_insert_of_mem hi)).trans_eq
-        (by rw [prod_const])
-    have hpow : a ^ s.card ≤ a ^ (s.card + 1) := pow_le_pow_right₀ ha (Nat.le_succ _)
-    rw [prod_insert hj, prod_insert hj, card_insert_of_notMem hj]
-    calc |u j * ∏ i ∈ s, u i - v j * ∏ i ∈ s, v i|
-        = |u j * (∏ i ∈ s, u i - ∏ i ∈ s, v i) + (u j - v j) * ∏ i ∈ s, v i| := by ring_nf
-      _ ≤ a * (s.card * a ^ s.card * δ) + δ * a ^ s.card := by
-          refine (abs_add_le _ _).trans (add_le_add ?_ ?_) <;> rw [abs_mul]
-          · exact mul_le_mul (hu j (mem_insert_self j s)) ih (abs_nonneg _) (by linarith)
-          · exact mul_le_mul (huv j (mem_insert_self j s)) hvs (abs_nonneg _) hδ
-      _ ≤ ((s.card + 1 : ℕ) : ℚ) * a ^ (s.card + 1) * δ := by
-          push_cast
-          rw [pow_succ]
-          nlinarith [mul_nonneg (mul_nonneg (Nat.cast_nonneg (α := ℚ) s.card)
-            (pow_nonneg (zero_le_one.trans ha) s.card)) hδ,
-            mul_le_mul_of_nonneg_right hpow hδ, pow_succ a s.card]
-
 /-- Finitely many rationals are bounded by a positive natural number. -/
 private theorem exists_nat_bound {ι : Type*} [Finite ι] (g : ι → ℚ) :
     ∃ B : ℕ, 1 ≤ B ∧ ∀ i, |g i| ≤ B := by
-  cases nonempty_fintype ι
-  exact ⟨⌈∑ i, |g i|⌉₊ + 1, by omega, fun i =>
-    (single_le_sum (fun j _ => abs_nonneg (g j)) (mem_univ i)).trans
-      ((Nat.le_ceil _).trans (by norm_cast; omega))⟩
+  obtain ⟨M, hM⟩ := Finite.exists_le fun i => |g i|
+  exact ⟨⌈M⌉₊ + 1, by omega, fun i => (hM i).trans ((Nat.le_ceil M).trans (by norm_cast; omega))⟩
 
 /-- **Rounding a restriction.** Rounding the entries of a rational local map, at most `A` in
 absolute value, down to multiples of `2 ^ (-h)` gives a local map of height `h`. On a tensor
@@ -432,7 +382,7 @@ theorem LocalMap.exists_isDyadicOfHeight_abs_eval_sub_le {X Y : I → Type} [∀
         Fintype.card I * (A + 1) ^ Fintype.card I * (2 ^ h)⁻¹ * b := by
     rw [← sub_mul, abs_mul]
     refine mul_le_mul ?_ (ht x) (abs_nonneg _) (by positivity)
-    have := abs_prod_sub_prod_le univ (a := A + 1) (by linarith)
+    have := ForMathlib.Finset.abs_prod_sub_prod_le univ (a := A + 1) (by linarith)
       (fun p _ => (hA p (y p) (x p)).trans (by linarith)) (fun p _ => ?_)
       (fun p _ => (hM p (y p) (x p)).2) (u := fun p => F.matrix p (y p) (x p))
       (v := fun p => M p (y p) (x p))
@@ -527,7 +477,7 @@ theorem ModularLe.of_le {X Y : PartyTensor ℚ I} (hXY : X ≤ Y) : ModularLe X 
     _ ≤ (2 ^ (c * n))⁻¹ := mul_le_of_le_one_right (by positivity)
         (inv_le_one_of_one_le₀ (one_le_pow₀ one_le_two))
 
-instance : IsPreorder (PartyTensor ℚ I) ModularLe where
+instance instIsPreorderModularLe : IsPreorder (PartyTensor ℚ I) ModularLe where
   refl := ModularLe.refl
   trans _ _ _ := ModularLe.trans
 
