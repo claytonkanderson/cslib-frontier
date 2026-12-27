@@ -69,14 +69,18 @@ No `CslibFrontierResults/` entry is claimed.
 * `Cslib.Crypto.RLWE.rotStep_of_ne_zero`: equivalence of `rotStep` at `r ≠ 0` with unreduced
   `automorphKeySwitch` at exponent `5 ^ r`.
 * `Cslib.Crypto.RLWE.mapPoly_bsgsPoly`: ring-homomorphism commutation of `mapPoly` with `bsgsPoly`.
+* `Cslib.Crypto.RLWE.bsgsPoly_add`, `Cslib.Crypto.RLWE.bsgsPoly_zsmul`: additivity and `ℤ`-linearity
+  of `bsgsPoly` in its input polynomial.
 * `Cslib.Crypto.RLWE.bsgsPoly_eq_nested`: nested baby-step / giant-step factorization of
   `bsgsPoly` at canonical `5 ^ r` exponents.
 * `Cslib.Crypto.RLWE.sum_ite_val_eq_zero`: indicator sum over nonzero indices of `Fin n`.
 * `Cslib.Crypto.RLWE.phase_automorph_scaled_le`: `η`-scaled phase and `ℓ_∞` noise bound for
   `automorphKeySwitch` (covering `η = 0`).
-* `Cslib.Crypto.RLWE.totalSumsPoly_eq_sum`, `Cslib.Crypto.RLWE.totalSumsCt_phase_eq`,
-  `Cslib.Crypto.RLWE.totalSumsCt_phase_and_noise_le`: binary-doubling identity, `η`-scaled phase
-  decomposition, and geometric `ℓ_∞` noise bound for `totalSumsCt` with `k ≠ 0 →` modulus guards.
+* `Cslib.Crypto.RLWE.totalSumsPoly_eq_sum`, `Cslib.Crypto.RLWE.abs_totalSumsPoly_le`,
+  `Cslib.Crypto.RLWE.totalSumsCt_phase_eq`,
+  `Cslib.Crypto.RLWE.totalSumsCt_phase_and_noise_le`: binary-doubling identity, `ℓ_∞` coefficient
+  bound, `η`-scaled phase decomposition, and geometric `ℓ_∞` noise bound for `totalSumsCt` with
+  `k ≠ 0 →` modulus guards.
 
 ## References
 
@@ -146,6 +150,18 @@ theorem mapPoly_bsgsPoly {R S : Type*} [CommRing R] [CommRing S] (φ : R →+* S
     (p : Negacyclic R (2 ^ m)) :
     mapPoly φ (bsgsPoly d p) = bsgsPoly (fun i j => mapPoly φ (d i j)) (mapPoly φ p) := by
   simp only [bsgsPoly, map_sum, map_mul, mapPoly_galoisAutomorph]
+
+/-- `bsgsPoly` is additive in its input polynomial. -/
+theorem bsgsPoly_add {R : Type*} [CommRing R] {m n₁ n₂ : ℕ}
+    (d : Fin n₂ → Fin n₁ → Negacyclic R (2 ^ m)) (p₁ p₂ : Negacyclic R (2 ^ m)) :
+    bsgsPoly d (p₁ + p₂) = bsgsPoly d p₁ + bsgsPoly d p₂ := by
+  simp only [bsgsPoly, map_add, mul_add, Finset.sum_add_distrib]
+
+/-- `bsgsPoly` commutes with integer scalar multiplication on its input polynomial. -/
+theorem bsgsPoly_zsmul {R : Type*} [CommRing R] {m n₁ n₂ : ℕ} (c : ℤ)
+    (d : Fin n₂ → Fin n₁ → Negacyclic R (2 ^ m)) (p : Negacyclic R (2 ^ m)) :
+    bsgsPoly d (c • p) = c • bsgsPoly d p := by
+  simp only [bsgsPoly, map_zsmul, mul_smul_comm, Finset.smul_sum]
 
 /-- Nested baby-step / giant-step factorization of `bsgsPoly` at canonical `5 ^ r` exponents. -/
 theorem bsgsPoly_eq_nested {R : Type*} [CommRing R] {m n₁ n₂ : ℕ}
@@ -255,6 +271,32 @@ theorem phase_automorph_scaled_le {m q : ℕ} [NeZero q] (b ℓ η B_ksk : ℕ)
       push_cast
       ring)) hηZ
 
+/-- Exact `η`-scaled phase and `ℓ_∞` noise bound for `rotStep`: returns zero noise at `r = 0`
+(requiring no positivity or modulus-decomposition premise) and delegates to
+`phase_automorph_scaled_le` at `r ≠ 0`. -/
+theorem rotStep_phase_and_noise_le {m q b ℓ η B_ksk : ℕ} (r : ℕ)
+    (hq_pos : r ≠ 0 → 0 < q) (hq : r ≠ 0 → q ≤ 2 ^ (ℓ * b))
+    (s : Negacyclic (ZMod q) (2 ^ m)) (ksk : KeySwitchKey (2 ^ m) q ℓ)
+    (c : Ciphertext (2 ^ m) q) (w : Negacyclic ℤ (2 ^ m)) (hc : c.phase s = castPoly w)
+    (hksk : r ≠ 0 → ∃ e_i : Fin ℓ → Negacyclic ℤ (2 ^ m),
+      IsKSK b s (galoisAutomorph (5 ^ r) (Odd.pow odd_five) s) ksk (fun k => (η : ℤ) • e_i k) ∧
+      ∀ k l, |(e_i k).coeffs l| ≤ B_ksk) :
+    ∃ e : Negacyclic ℤ (2 ^ m),
+      (rotStep b ℓ r ksk c).phase s =
+        castPoly (galoisAutomorph (5 ^ r) (Odd.pow odd_five) w + (η : ℤ) • e) ∧
+      ∀ l, |e.coeffs l| ≤
+        ((if r = 0 then 0 else ℓ * 2 ^ m * (2 ^ b - 1) * B_ksk : ℕ) : ℤ) := by
+  by_cases hr : r = 0
+  · subst hr
+    exact ⟨0, by simp [rotStep, hc, galoisAutomorph_one], fun _ => by simp⟩
+  · have : NeZero q := ⟨(hq_pos hr).ne'⟩
+    obtain ⟨e_i, hi, hei⟩ := hksk hr
+    obtain ⟨e, hp, he⟩ := phase_automorph_scaled_le b ℓ η B_ksk (hq hr) (5 ^ r) (Odd.pow odd_five)
+      s ksk e_i hi hei c
+    refine ⟨-e, ?_, fun l => by simpa [hr] using he l⟩
+    simp only [rotStep_of_ne_zero b ℓ hr, hp, hc, ← mapPoly_galoisAutomorph, smul_neg,
+      ← sub_eq_add_neg, map_sub]
+
 private theorem totalSumsCt_phase_eq_gen {m q : ℕ} (b ℓ η B_ksk k : ℕ)
     (hq_pos : k ≠ 0 → 0 < q) (hq : k ≠ 0 → q ≤ 2 ^ (ℓ * b))
     (s : Negacyclic (ZMod q) (2 ^ m))
@@ -342,7 +384,8 @@ theorem totalSumsCt_phase_eq {m q : ℕ} (b ℓ η B_ksk k : ℕ)
   refine ⟨e_ks, ?_, hbd⟩
   rw [hph_out, ← mapPoly_totalSumsPoly, map_sub, natCast_zsmul, map_nsmul, Nat.cast_smul_eq_nsmul]
 
-private theorem abs_totalSumsPoly_le {m : ℕ} (k : ℕ) {p : Negacyclic ℤ (2 ^ m)} {B : ℕ}
+/-- `ℓ_∞` coefficient bound for `totalSumsPoly m k`: scales the input bound `B` by `2 ^ k`. -/
+theorem abs_totalSumsPoly_le {m : ℕ} (k : ℕ) {p : Negacyclic ℤ (2 ^ m)} {B : ℕ}
     (hp : ∀ i : Fin (2 ^ m), |p.coeffs i| ≤ B) :
     ∀ i : Fin (2 ^ m), |(totalSumsPoly m k p).coeffs i| ≤ (2 ^ k * B : ℕ) := by
   induction k with

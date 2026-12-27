@@ -46,6 +46,9 @@ keyed by binary `encNat` wire indices and unary `encFinEnum (Fin n)` party indic
 * `Cslib.Crypto.Protocols.UC.fAuthGMWWord_isPPT`: uniform strict-PPT certificate for
   `fAuthGMWWord n cap` over `(authGMWPartyPort n, authGMWBackPort n)` for every fixed `n ≥ 1` and
   every `cap : ℕ → ℕ` computable in polynomial time from unary `κ` to binary `encNat`.
+* `Cslib.Crypto.Protocols.UC.fAuthGMWWord_routed_isReplyBounded`: uniform constant global
+  `Machine.IsReplyBounded` bound (`authGMWDummyReplyBound n = 3 * n + 12`) for statically routed
+  `fAuthGMWWord n cap`.
 
 ## Scope and guarantees
 
@@ -106,19 +109,9 @@ private def toState {n : ℕ} (s : AuthGMWIdealWordState n) : AuthGMWState n whe
   aborted := s.aborted
   canAbort := s.canAbort
 
-private def evalWireOp {n : ℕ} (s : AuthGMWIdealWordState n) (w : ℕ) :
-    AuthGMWWireOp n → Option Bool
-  | .input owner => s.inputVal.lookup (w, owner)
-  | .gate (.const b) => some b
-  | .gate (.not w₁) => (s.wires.lookup w₁).map (!·)
-  | .gate (.xor w₁ w₂) =>
-    match s.wires.lookup w₁, s.wires.lookup w₂ with
-    | some a, some b => some (a ^^ b)
-    | _, _ => none
-  | .gate (.and w₁ w₂) =>
-    match s.wires.lookup w₁, s.wires.lookup w₂ with
-    | some a, some b => some (a && b)
-    | _, _ => none
+private def evalWireOp {n : ℕ} (s : AuthGMWIdealWordState n) (w : ℕ)
+    (op : AuthGMWWireOp n) : Option Bool :=
+  op.eval (fun u => s.wires.lookup u) (fun u j => s.inputVal.lookup (u, j)) w
 
 private def stepInput {n : ℕ} (i : Fin n) (x : AuthGMWInput n)
     (s : AuthGMWIdealWordState n) : Option AuthGMWOutput × AuthGMWIdealWordState n :=
@@ -196,10 +189,8 @@ private theorem stepInput_toState {n : ℕ} (i : Fin n) (x : AuthGMWInput n)
              exact fun h1 h2 h3 => absurd ⟨h1, h2, h3⟩ h))
 
 private theorem evalWireOp_eq {n : ℕ} (s : AuthGMWIdealWordState n) (w : ℕ)
-    (op : AuthGMWWireOp n) : s.evalWireOp w op = s.toState.evalWireOp w op := by
-  cases op with
-  | input _ => rfl
-  | gate g => cases g <;> rfl
+    (op : AuthGMWWireOp n) : s.evalWireOp w op = s.toState.evalWireOp w op :=
+  op.eval_state s.toState w
 
 private theorem stepBackdoor_toState {n : ℕ} (q : AuthGMWBackQ n) (s : AuthGMWIdealWordState n) :
     Prod.map id toState (s.stepBackdoor q) = s.toState.onBackdoor q := by
@@ -601,6 +592,20 @@ theorem fAuthGMWWord_isPPT (n : ℕ) [NeZero n] {cap : ℕ → ℕ}
         simp only [fAuthGMWWord, StateT.run, ProbComp.eval_pure] at hres
         obtain rfl := (PMF.mem_support_pure_iff (a := _) (a' := res)).mp hres
         exact (length_ideal_stepBackdoor_le _ s).trans (by dsimp only; omega) }⟩
+
+/-- Statically routed `fAuthGMWWord n cap` satisfies global `Machine.IsReplyBounded` (witnessed by
+the constant `authGMWDummyReplyBound n = 3 * n + 12`, independent of `κ` and `cap`). -/
+theorem fAuthGMWWord_routed_isReplyBounded (n : ℕ) [NeZero n] (cap : ℕ → ℕ) :
+    Machine.IsReplyBounded
+      (fun κ Cset => corruptRouter Cset ((fAuthGMWWord n cap).toProtocol κ Cset))
+      WordInterface.empty
+      (WordInterface.protocol (authGMWPartyPort n) (authGMWIdealNetPort n)) :=
+  ⟨fun _ => authGMWDummyReplyBound n, PolyBounded.const _, fun _ q _ y _ =>
+    match q with
+    | .inl _ => (length_authGMWPartyPort_reply_le n y.1).trans (by
+        dsimp only [authGMWDummyReplyBound, authGMWBackReplyBound]
+        omega)
+    | .inr _ => length_authGMWIdealNetPort_reply_le n y.1⟩
 
 /-! ### Checked non-vacuity and boundary witnesses -/
 

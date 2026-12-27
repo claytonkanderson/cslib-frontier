@@ -10,6 +10,7 @@ module
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.Query
 public import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.SubtreePrePass.Base
 import CslibFrontier.Computability.WordRAM.Realization.FramedLoop
+import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.Frame
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.Ops.Ready
 import CslibFrontier.DataStructure.Dictionary.WordRAM.SubconstantRedundancy.RootStorage.Init
 import CslibFrontier.Tactic.StrideOmega.Facts
@@ -23,7 +24,8 @@ Section 5.5, Algorithm 4). Provides the three single-key Word-RAM subroutines an
 waiting-list invariants used to drain a rebuilt subtree root's waiting list at level
 `2 ≤ ℓ₀ ≤ depth`, each with its own minimal precondition and frame:
 
-1. **Active waiting-list invariants**: `WaitListActiveInv` (with `WaitListActiveInv.remove`),
+1. **Active waiting-list invariants**: `WaitListActiveInv` (with `WaitListActiveInv.remove`,
+   `WaitListActiveInv.pop`, and `WaitListActiveInv.eq_empty_of_nil`),
    `AncWaitAt` (with `AncWaitAt.congr`, `AncWaitAt.congr_of_wait_ne`, and `AncWaitAt.of_empty`),
    and `AncWaitDisj` (with `AncWaitDisj.of_outside`) track filtered strict-ancestor waiting lists
    in exact `List.filter` order relative to an entry memory `mem_in`.
@@ -32,7 +34,7 @@ waiting-list invariants used to drain a rebuilt subtree root's waiting list at l
    every intermediate waiting list `sl y < m < ℓ₀` and stopping on the first miss or at level `1`
    (`cost ≤ 170 * (ℓ₀ - 1)`, pre-forest frontier and frame, no `TreeMemRep`, `ClmulTabRep`, or
    `V ≤ 2 ^ w` bound, no dummy reads).
-3. **Read-only strict-ancestor slot locator (`drainLocateAncGenProg`)**: defines the `67`-word
+3. **Read-only strict-ancestor slot locator (`drainLocateAncGenProg`)**: defines the `70`-word
    `DrainWaitEnv`, `mkDrainWaitEnv`, `canonicalDrainWaitEnv`, and `DrainBaseCtx` (with
    `DrainBaseCtx.of_frame`), and locates `(sExt, quot, val)` for `y` at level `m = 1` (via
    `mkRootSliceEnvGenProg`, `btreeLookupGenProg`, `RootStorage.readRootQuotGenProg`, and
@@ -42,7 +44,7 @@ waiting-list invariants used to drain a rebuilt subtree root's waiting list at l
    unconditional `1 ≤ memoryCost`.
 4. **External-slot write, downward step, and item emit (`drainWriteAndEmitGenProg`)**: writes
    `⟨m, sExt, 1, if m = 1 then idM else 0⟩` at `extTab[idxExt]` (where `hasOld = 1` marks any
-   previously occupied, vacated external slot, as opposed to `0` for a freshly appended slot, and
+   previously occupied external slot, as opposed to `0` for a freshly appended slot, and
    `oldId1` is read only when `jExt = 1 ∧ hasOld = 1`), packs the external slot code
    `packSlotCode (P.idBits ℓ₀ / 4) (P.depth + 1) 0 idxExt`, steps `y`'s coordinate from `m` down to
    `ℓ₀` via `stepCoordDownLoopGenProg`, and emits `y` at `buf[emitIdx]` via `emitCoordItemGenProg`
@@ -60,7 +62,7 @@ waiting-list invariants used to drain a rebuilt subtree root's waiting list at l
   `SubtreePrePass.DrainWalkPost`: 3-word walk output record, faithful register encoding,
   non-exposed early-exit walk program, non-exposed safety precondition, and framed postcondition.
 * `SubtreePrePass.DrainWaitEnv`, `SubtreePrePass.encDrainWaitEnv`,
-  `SubtreePrePass.mkDrainWaitEnv`, `SubtreePrePass.canonicalDrainWaitEnv`: 67-word shared drain
+  `SubtreePrePass.mkDrainWaitEnv`, `SubtreePrePass.canonicalDrainWaitEnv`: 70-word shared drain
   environment, faithful register encoding, layout projection, and canonical constructor.
 * `SubtreePrePass.DrainLocOut`, `SubtreePrePass.encDrainLocOut`,
   `SubtreePrePass.drainLocateAncGenProg`, `SubtreePrePass.DrainLocateAncPre`,
@@ -76,16 +78,18 @@ waiting-list invariants used to drain a rebuilt subtree root's waiting list at l
 
 ## Main results
 
-* `WaitListActiveInv.remove`, `AncWaitAt.congr`, `AncWaitAt.congr_of_wait_ne`,
-  `AncWaitAt.of_empty`, `AncWaitDisj.of_outside`: single-key removal, bitstream-slice and
-  distinct-level waiting-list congruence, empty-drained-set initialization, and
-  outside-region disjointness for waiting-list invariants.
-* `realizes_drainAncWalkGen`, `drainAncWalk_spec`: `Realizes .exact` (`work = 0`) and canonical
-  pre-forest `Memory.FramedTriple` (`cost ≤ 170 * (ℓ₀ - 1)`) for `drainAncWalkGenProg`.
-* `realizes_drainLocateAncGen`, `memoryCost_drainLocateAnc_pos`, `DrainBaseCtx.of_frame`,
-  `drainLocateAnc_spec`: `Realizes .exact` (`work = 0`), unconditional positive memory cost,
-  context transport across pre-forest writes, and read-only `Memory.FramedTriple` (`cost ≤ 270`)
-  for `drainLocateAncGenProg`.
+* `WaitListActiveInv.remove`, `WaitListActiveInv.pop`, `WaitListActiveInv.eq_empty_of_nil`,
+  `AncWaitAt.congr`, `AncWaitAt.congr_of_wait_ne`, `AncWaitAt.of_empty`, `AncWaitDisj.of_outside`:
+  single-key removal, head pop, and exhaustion, plus bitstream-slice and distinct-level
+  waiting-list congruence, empty-drained-set initialization, and outside-region disjointness for
+  waiting-list invariants.
+* `realizes_drainAncWalkGen`, `DrainWalkPost.node_or_root`, `drainAncWalk_spec`: `Realizes .exact`
+  (`work = 0`), root-or-inner ancestor node resolution, and canonical pre-forest
+  `Memory.FramedTriple` (`cost ≤ 170 * (ℓ₀ - 1)`) for `drainAncWalkGenProg`.
+* `realizes_drainLocateAncGen`, `memoryCost_drainLocateAnc_pos`, `DrainLocPost.sExt_lt_tableCap`,
+  `DrainBaseCtx.of_frame`, `drainLocateAnc_spec`: `Realizes .exact` (`work = 0`), unconditional
+  positive memory cost, located-slot capacity bound, context transport across pre-forest writes,
+  and read-only `Memory.FramedTriple` (`cost ≤ 270`) for `drainLocateAncGenProg`.
 * `realizes_drainWriteAndEmitGen`, `drainWriteAndEmit_spec`: `Realizes .exact` (`work = 0`) and
   canonical `Memory.FramedTriple`
   (`cost ≤ 136 + idCompressorCostBound P ℓ₀ P.cap + drainStepDownCost P m ℓ₀`) for
@@ -198,6 +202,52 @@ theorem WaitListActiveInv.remove
       hxD (hinj (Finset.mem_filter.mp hx).1 hy_act he ▸ Finset.mem_insert_self y D)
     rw [wl.lookup_remove, Function.update_of_ne hid_ne]
     exact hinv.lookup_eq x hx fun hd => hxD (Finset.mem_insert_of_mem hd)
+
+/-- Popping a nonempty waiting list satisfying `WaitListActiveInv` yields a fresh waiting key
+`y ∉ D` whose `(idAt m y, idAt (m - 1) y)` pair is the popped head entry, splits `wl.entries` at
+that head, and advances `WaitListActiveInv` to `insert y D` under `idAt m` injectivity. -/
+theorem WaitListActiveInv.pop
+    (hinv : WaitListActiveInv seeds S_dom sl m h2m hmd u D wl)
+    (hinj : Set.InjOn (seeds.idAt m (Nat.one_le_of_lt h2m) hmd) (seeds.activeAt S_dom m hmd u))
+    (hne : wl.dom.Nonempty) :
+    ∃ (y : Fin P.paddedUniv) (wl' : WaitingList (P.idBits m) (P.idBits (m - 1)) (P.waitCap m)),
+      let idM := seeds.idAt m (Nat.one_le_of_lt h2m) hmd y
+      let idP := seeds.idAt (m - 1) (Nat.le_sub_one_of_lt h2m) ((Nat.sub_le m 1).trans hmd) y
+      y ∈ (seeds.activeAt S_dom m hmd u).filter (fun x => sl x < m) ∧
+      y ∉ D ∧
+      wl.pop hne = ((idM, idP), wl') ∧
+      wl.entries = (idM, idP) :: wl'.entries ∧
+      WaitListActiveInv seeds S_dom sl m h2m hmd u (insert y D) wl' := by
+  obtain ⟨y, hy_sd, hy_id⟩ := Finset.mem_image.mp (hinv.dom_eq ▸ wl.pop_fst_mem_dom hne)
+  obtain ⟨hy_W, hy_nD⟩ := Finset.mem_sdiff.mp hy_sd
+  have hy_prev := Option.some.inj
+    ((wl.lookup_pop_fst hne).symm.trans (hy_id ▸ hinv.lookup_eq y hy_W hy_nD))
+  have hpe : wl.popEntry hne = (seeds.idAt m (Nat.one_le_of_lt h2m) hmd y,
+      seeds.idAt (m - 1) (Nat.le_sub_one_of_lt h2m) ((Nat.sub_le m 1).trans hmd) y) :=
+    Prod.ext hy_id.symm hy_prev
+  have hpop : wl.pop hne = ((seeds.idAt m (Nat.one_le_of_lt h2m) hmd y,
+      seeds.idAt (m - 1) (Nat.le_sub_one_of_lt h2m) ((Nat.sub_le m 1).trans hmd) y),
+      wl.remove (seeds.idAt m (Nat.one_le_of_lt h2m) hmd y)) := by
+    simpa only [← wl.popEntry_eq_head hne, hpe] using wl.pop_eq_head_remove hne
+  have htail := (congrArg (fun p => p.2.entries) hpop).symm.trans (wl.entries_pop_snd hne)
+  exact ⟨y, wl.remove (seeds.idAt m (Nat.one_le_of_lt h2m) hmd y), hy_W, hy_nD, hpop,
+    (List.cons_head_tail (mt wl.entries_eq_nil_iff_dom_empty.mp hne.ne_empty)).symm.trans
+      (congrArg₂ List.cons ((wl.popEntry_eq_head hne).symm.trans hpe) htail.symm),
+    hinv.remove hinj (Finset.mem_filter.mp hy_W).1⟩
+
+/-- Once `wl.entries = []`, a waiting list satisfying `WaitListActiveInv` with `D` contained in the
+waiting set equals `WaitingList.empty` and has drained the entire waiting set. -/
+theorem WaitListActiveInv.eq_empty_of_nil
+    (hinv : WaitListActiveInv seeds S_dom sl m h2m hmd u D wl)
+    (hsub : D ⊆ (seeds.activeAt S_dom m hmd u).filter fun x => sl x < m)
+    (hnil : wl.entries = []) :
+    wl = WaitingList.empty (P.idBits m) (P.idBits (m - 1)) (P.waitCap m) ∧
+      D = (seeds.activeAt S_dom m hmd u).filter fun x => sl x < m :=
+  ⟨Eq.mpr (WaitingList.mk.injEq ..) (hnil.trans
+      ((WaitingList.empty _ _ _).entries_eq_nil_iff_dom_empty.mpr WaitingList.dom_empty).symm),
+    Finset.Subset.antisymm hsub (Finset.sdiff_eq_empty_iff_subset.mp
+      (Finset.image_eq_empty.mp (hinv.dom_eq.symm.trans
+        (wl.entries_eq_nil_iff_dom_empty.mp hnil))))⟩
 
 private theorem WaitListActiveInv.notMem_of_le
     (hinv : WaitListActiveInv seeds S_dom sl m h2m hmd u D wl)
@@ -527,6 +577,23 @@ structure DrainWalkPost (h : ValidRegime U V n R p_min q_min p_max q_max) (w bas
     readBitsAt (canonicalTreeLayout h w base).mm.streamBase off width w t.mem =
       readBitsAt (canonicalTreeLayout h w base).mm.streamBase off width w s₀.mem
 
+/-- Resolve the level-`sl y` ancestor node index from `DrainWalkPost`, selecting root `u₁` when
+`out.lvl = 1` and `out.node` when `2 ≤ out.lvl`. -/
+theorem DrainWalkPost.node_or_root {w base ℓ₀ : ℕ}
+    {h : ValidRegime U V n R p_min q_min p_max q_max}
+    {hℓ₀ : ℓ₀ ≤ (canonicalSchedule h).depth} {seeds : (canonicalSchedule h).SeedAssignment}
+    {S_dom D_prev : Finset (Fin (canonicalSchedule h).paddedUniv)}
+    {sl : Fin (canonicalSchedule h).paddedUniv → ℕ} {u₀ : Fin ((canonicalSchedule h).numNodes ℓ₀)}
+    {y : Fin (canonicalSchedule h).paddedUniv} {hsl1 : 1 ≤ sl y} {hsl_lt : sl y < ℓ₀}
+    {mem_in : ℕ → ℕ} {s₀ t : Memory.State} {out : DrainWalkOut}
+    (hp : DrainWalkPost h w base ℓ₀ hℓ₀ seeds S_dom D_prev sl u₀ y hsl1 hsl_lt mem_in s₀ out t) :
+    (if out.lvl = 1 then ((canonicalSchedule h).ancestorAt (hsl1.trans hsl_lt.le) u₀).val
+      else out.node) = ((canonicalSchedule h).ancestorAt hsl_lt.le u₀).val := by
+  rw [hp.result_lvl]
+  split_ifs with hm1
+  · rw [TreeSchedule.ancestorAt_val, TreeSchedule.ancestorAt_val, hm1]
+  · exact hp.result_node (Nat.lt_of_le_of_ne hsl1 (Ne.symm hm1))
+
 section WalkSpec
 
 variable {w base ℓ₀ : ℕ} {h : ValidRegime U V n R p_min q_min p_max q_max}
@@ -722,9 +789,9 @@ end WalkSpec
 
 /-! ## Section 3: `DrainWaitEnv` and Read-Only Ancestor Locator (`drainLocateAncGenProg`) -/
 
-/-- `67`-word shared runtime environment for subtree-root waiting-list draining (`RootForestEnv`
-[14] + `WaitEnvParams` [5] + `InnerEnvParams` [6] + `workPathOff` [1] + `SlotDecodeCfg` [24] +
-`EmitCoordEnv` [17]). -/
+/-- `70`-word shared runtime environment for subtree-root waiting-list draining (`RootForestEnv`
+[14] + `WaitEnvParams` [5] + `InnerEnvParams` [6] + `Sub3Params` [3] + `workPathOff` [1] +
+`SlotDecodeCfg` [24] + `EmitCoordEnv` [17]). -/
 structure DrainWaitEnv where
   /-- Level-1 root storage forest environment. -/
   fe : RootForestEnv
@@ -732,6 +799,8 @@ structure DrainWaitEnv where
   wp : WaitEnvParams
   /-- Inner-table environment-builder parameters. -/
   ip : InnerEnvParams
+  /-- Level-3 DFS subtree region parameters for inner-table metadata at `3 ≤ ℓ`. -/
+  s3 : Sub3Params
   /-- Starting bit offset of the staged `workPath` scratch stack. -/
   workPathOff : ℕ
   /-- Compact slot-decoder configuration for the rebuilt subtree. -/
@@ -740,17 +809,17 @@ structure DrainWaitEnv where
   emitEnv : EmitCoordEnv
   deriving DecidableEq
 
-/-- Faithful `67`-word register encoding of `DrainWaitEnv`. -/
+/-- Faithful `70`-word register encoding of `DrainWaitEnv`. -/
 word_enc_structure encDrainWaitEnv : DrainWaitEnv where
-  fe : encRootForestEnv, wp : encWaitEnvParams, ip : encInnerEnvParams,
+  fe : encRootForestEnv, wp : encWaitEnvParams, ip : encInnerEnvParams, s3 : encSub3Params,
   workPathOff : wordWords, dec : encSlotDecodeCfg, emitEnv : encEmitCoordEnv
 
-instance : WordEncoding DrainWaitEnv := ⟨67, encDrainWaitEnv⟩
+instance : WordEncoding DrainWaitEnv := ⟨70, encDrainWaitEnv⟩
 
 /-- Project `DrainWaitEnv` from `(tl, wpOff, dec, emitEnv)`. -/
 @[expose] def mkDrainWaitEnv (tl : TreeLayout) (wpOff : ℕ) (dec : SlotDecodeCfg)
     (emitEnv : EmitCoordEnv) : DrainWaitEnv :=
-  ⟨tl.fe, waitParamsOf tl, innerParamsOf tl, wpOff, dec, emitEnv⟩
+  ⟨tl.fe, waitParamsOf tl, innerParamsOf tl, sub3ParamsOf tl, wpOff, dec, emitEnv⟩
 
 /-- Canonical `DrainWaitEnv` for subtree `(ℓ₀, u₀)` (`1 ≤ ℓ₀`) on `canonicalTreeLayout h w base`. -/
 @[expose] def canonicalDrainWaitEnv (h : ValidRegime U V n R p_min q_min p_max q_max)
@@ -812,18 +881,18 @@ private theorem realizes_drainLocateRoot :
 
 private def drainLocateInnerProg : DrainWaitEnv × DrainWalkOut → Memory.Prog DrainLocOut
   | (env, loc) => do
-    let ie ← buildNodeInnerEnvGenProg ((env.ip, loc.lvl), loc.node)
+    let ie ← buildNodeInnerEnvGenProg (((env.ip, env.s3), loc.lvl), loc.node)
     let lk ← innerLocateGenProg (ie, loc.idVal)
     let (_, qv) ← innerQueryGenProg (ie, loc.idVal)
     pure ⟨lk.2, qv.1, qv.2⟩
 
 private def DrainLocateInnerPre (w : ℕ) : DrainWaitEnv × DrainWalkOut → Memory.State → Prop
   | (env, loc), s =>
-    let p_ie := buildNodeInnerEnvGenProg ((env.ip, loc.lvl), loc.node)
+    let p_ie := buildNodeInnerEnvGenProg (((env.ip, env.s3), loc.lvl), loc.node)
     let ie := (Memory.spec 0).clientResult s p_ie
     let s₁ := (Memory.spec 0).clientState s p_ie
     let s₂ := (Memory.spec 0).clientState s₁ (innerLocateGenProg (ie, loc.idVal))
-    BuildNodeInnerEnvPre w ((env.ip, loc.lvl), loc.node) s ∧
+    BuildNodeInnerEnvPre w (((env.ip, env.s3), loc.lvl), loc.node) s ∧
     InnerLocatePre w (ie, loc.idVal) s₁ ∧
     InnerQueryPre w (ie, loc.idVal) s₂
 
@@ -874,7 +943,7 @@ theorem memoryCost_drainLocateAnc_pos (d : DrainWaitEnv × DrainWalkOut) (s : Me
   · dsimp only [drainLocateRootProg]
     rw [mkRootSliceEnvGenProg_eq, pure_bind]
     prog_cost [memoryCost_readRootQuotGenProg]
-  · obtain ⟨_, hmc, _⟩ := buildNodeInnerEnv_state_and_cost env.ip loc.lvl loc.node s
+  · obtain ⟨_, hmc, _⟩ := buildNodeInnerEnv_state_and_cost env.ip env.s3 loc.lvl loc.node s
     dsimp only [drainLocateInnerProg]
     prog_cost
 
@@ -890,11 +959,9 @@ structure DrainBaseCtx (h : ValidRegime U V n R p_min q_min p_max q_max)
     (u₀ : Fin ((canonicalSchedule h).numNodes ℓ₀)) (s_base s : Memory.State) : Prop where
   /-- Key universe fits weakly in one machine word. -/
   u_le : U ≤ 2 ^ w
-  /-- Value universe fits weakly in one machine word. -/
-  v_le : V ≤ 2 ^ w
   /-- Base frontier covers the full canonical layout. -/
   fr_base : base + totalSpaceWords h w ≤ s_base.frontier
-  /-- Full tree representation holds on `s_base.mem`. -/
+  /-- Full tree representation holds on `s_base.mem` (including `V ≤ 2 ^ w`). -/
   rep_base : TreeMemRep h w base scheme st_base padCard s_base.mem
   /-- Current state agrees with `s_base` on frontier, well-formedness, and static regions. -/
   agrees : AgreesStaticWith h w base s_base s
@@ -955,6 +1022,24 @@ structure DrainLocPost (h : ValidRegime U V n R p_min q_min p_max q_max) (w base
       readBitsAt tl.mm.streamBase (ie.payloadBitOff + out.sExt * innerSlotBits ie + ie.quotBits)
         (valLowBitsOf h) w mem_base = vy.val % 2 ^ valLowBitsOf h
 
+/-- The located slot index `out.sExt` in `DrainLocPost` lies strictly below `P.tableCap m` whenever
+root `u₁`'s base active count is at most `P.tableCap 1` (needed only when `m = 1`). -/
+theorem DrainLocPost.sExt_lt_tableCap {w base ℓ₀ m : ℕ}
+    {h : ValidRegime U V n R p_min q_min p_max q_max}
+    {hℓ₀ : ℓ₀ ≤ (canonicalSchedule h).depth} {h1m : 1 ≤ m} {hm_lt : m < ℓ₀}
+    {st_base : (canonicalSchedule h).TreeState} {vals_pre : ℕ → ℕ → ℕ}
+    {u₀ : Fin ((canonicalSchedule h).numNodes ℓ₀)}
+    {y : Fin (canonicalSchedule h).paddedUniv} {vy : Fin (canonicalSchedule h).valBound}
+    {mem_base : ℕ → ℕ} {s t : Memory.State} {out : DrainLocOut}
+    (hloc : DrainLocPost h w base ℓ₀ m hℓ₀ h1m hm_lt st_base vals_pre u₀ y vy mem_base s out t)
+    (hcnt_tc : m = 1 → readRootCount (canonicalTreeLayout h w base).fe mem_base
+      ((canonicalSchedule h).ancestorAt (h1m.trans hm_lt.le) u₀).val ≤
+      (canonicalSchedule h).tableCap 1) :
+    out.sExt < (canonicalSchedule h).tableCap m := by
+  rcases eq_or_ne m 1 with rfl | hm1
+  · exact (hloc.lvl1_case rfl).1.trans_le (hcnt_tc rfl)
+  · exact (hloc.inner_case (Nat.lt_of_le_of_ne h1m (Ne.symm hm1))).1
+
 section LocateSpec
 
 variable {w base padCard ℓ₀ : ℕ} {h : ValidRegime U V n R p_min q_min p_max q_max}
@@ -998,7 +1083,7 @@ private theorem drainLocateRoot_spec {hℓ₀ : ℓ₀ ≤ (canonicalSchedule h)
   intro env id1
   let u₁ := (canonicalSchedule h).ancestorAt h1_lt.le u₀
   have hu₁ : u₁.val < (canonicalTreeLayout h w base).fe.numRoots := u₁.isLt
-  have hv_rf := canonical_rootForestEnvValid (base := base) h hctx.u_le hctx.v_le
+  have hv_rf := canonical_rootForestEnvValid (base := base) h hctx.u_le hctx.rep_base.val_le_two_pow
     (hctx.fr_base.trans_eq hctx.agrees.fr_eq.symm)
   obtain ⟨_, hcore_b, hq_tbl⟩ := hctx.rep_base.rootRep
   obtain ⟨_, _, hsl_eq, hkq_eq⟩ := pool_write_frame hv_rf.w_eq hctx.forest_eq
@@ -1059,20 +1144,20 @@ private theorem drainLocateInner_spec {m : ℕ} {hℓ₀ : ℓ₀ ≤ (canonical
   have hro := canonical_region_order h
   have hfr_st : tl.mm.streamBase + packedWords (layoutTotalBits h) 1 w ≤ s.frontier :=
     (canonical_streamBase_add_eq h).trans_le (hctx.fr_base.trans_eq hctx.agrees.fr_eq.symm)
-  obtain ⟨_, hfit_tb, _⟩ := fits_layoutTotalBits_and_space h hctx.u_le hctx.v_le
+  obtain ⟨_, hfit_tb, _⟩ := fits_layoutTotalBits_and_space h hctx.u_le hctx.rep_base.val_le_two_pow
   obtain ⟨hm_lo, hm_hi⟩ := innerMeta_bounds h w tl.mm.streamBase h2m hmlt_d uM
   obtain ⟨hp_lo, hp_hi⟩ := innerPayload_bounds_canonical h w tl.mm.streamBase m h2m hmlt_d uM
-  have hs3_wth := hro.s3_l2.trans (hro.l2_lsh.trans hro.lsh_lt_wth.le)
-  have hmbd := ((Nat.le_add_right _ _).trans (hm_hi.trans hs3_wth)).trans_lt
+  have hl2_wth := hro.l2_lsh.trans hro.lsh_lt_wth.le
+  have hmbd := ((Nat.le_add_right _ _).trans (hm_hi.trans hl2_wth)).trans_lt
     ((canonical_preForest_ctx h hctx.u_le).wth_lt_fbo.trans (forestBitOff_lt_layoutTotalBits h))
   have hir_b := hctx.rep_base.innerRep m h2m hmlt_d uM
-  have hir_s := hir_b.congr (hctx.agrees.mid_bits _ _ hm_lo (hm_hi.trans hs3_wth))
+  have hir_s := hir_b.congr (hctx.agrees.mid_bits _ _ hm_lo (hm_hi.trans hl2_wth))
     fun o wd ha hb => hctx.pay_eq o wd (hp_lo.trans ha) (hb.trans hp_hi)
   rw [TreeSchedule.TreeState.nodeQuery_inner scheme st_base h1m h2m hmlt_d hmlt_d.le] at hq_y
   obtain ⟨i₀, hloc, hqv⟩ := Option.map_eq_some_iff.mp
     ((StorageTable.query_eq_map_payload _ idM).symm.trans hq_y)
   have hsl_i := (StorageTableMeta.locateSlot_eq_some_iff _ idM i₀).mp hloc
-  obtain ⟨hie_pre, hie_ft⟩ := buildNodeInnerEnv_of_base hctx.u_le hctx.v_le hctx.fr_base
+  obtain ⟨hie_pre, hie_ft⟩ := buildNodeInnerEnv_of_base hctx.u_le hctx.fr_base
     hctx.rep_base hctx.agrees h2m hmlt_d uM
   obtain ⟨_, _, _, hs₂, hlk_eq, _, ht₂, hr₂'⟩ :=
     (innerLocate_framedTriple (w := w) rfl hir_s.metaRep hmbd hfr_st idM).exists_eq
@@ -1165,7 +1250,7 @@ via `SubtreeHarvest.stepCoordDownLoopGenProg`. -/
   ∑ j ∈ Finset.Ico m ℓ₀,
     (96 + (routerRoundCostBound P j P.cap + idCompressorCostBound P (j + 1) P.cap))
 
-/-- Non-exposed parameter-free `Memory.Prog` recording a vacated external strict-ancestor slot at
+/-- Non-exposed parameter-free `Memory.Prog` recording an occupied external strict-ancestor slot at
 `extTab[a.idxExt]` (setting `hasOld = 1` for any previously occupied slot, with `oldId1` populated
 and read only when `jExt = 1 ∧ hasOld = 1`), packing its external slot code, stepping `a.coord`
 down from `a.lvl` to `emitEnv.lvl0`, and emitting the primitive item tuple at `buf[a.emitIdx]`,
