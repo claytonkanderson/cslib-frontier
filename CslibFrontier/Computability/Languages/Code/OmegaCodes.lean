@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Languages.Code.Hierarchy
 public import Cslib.Foundations.Data.OmegaSequence.Flatten
+import CslibFrontier.Foundations.Data.OmegaSequence.Flatten
 import Mathlib.Data.Fintype.Pigeonhole
 import Mathlib.Data.Set.Finite.List
 import Mathlib.Order.KonigLemma
@@ -82,11 +83,6 @@ def IsOmegaCode (K : Set (List α)) : Prop :=
     ls.flatten = ls'.flatten → ls = ls'
 
 omit [Inhabited α] in
-private theorem take_const (v : List α) (m : ℕ) :
-    (ωSequence.const v).take m = List.replicate m v :=
-  List.ext_getElem (by simp) fun i _ _ => by simp [get_const]
-
-omit [Inhabited α] in
 private theorem mem_of_mem_take {K : Set (List α)} {ls : ωSequence (List α)}
     (hls : ∀ k, ls k ∈ K) (n : ℕ) : ∀ w ∈ ls.take n, w ∈ K := by
   intro w hw
@@ -113,23 +109,10 @@ private theorem le_length_flatten_take {K : Set (List α)} (hK : [] ∉ K) {ls :
     rintro _ ⟨w, hw, rfl⟩
     exact List.length_pos_iff.mpr fun h0 => hK (h0 ▸ mem_of_mem_take hls n w hw))
 
-private theorem flatten_append {L : List (List α)} {s : ωSequence (List α)}
-    (hs : ∀ k, 0 < (s k).length) (hL : ∀ w ∈ L, w ≠ []) :
-    (L ++ω s).flatten = L.flatten ++ω s.flatten := by
-  have hpos : ∀ k, 0 < ((L ++ω s) k).length := by
-    intro k
-    rcases lt_or_ge k L.length with hk | hk
-    · rw [get_append_left _ _ _ hk]
-      exact List.length_pos_iff.mpr (hL _ (List.getElem_mem hk))
-    · rw [get_append_right' hk]
-      exact hs _
-  rw [← append_flatten hpos L.length, take_append_of_le_length (h := le_rfl), List.take_length,
-    drop_append_ωSequence]
-
 private theorem flatten_append_const {L : List (List α)} {v : List α} (hv : v ≠ [])
     (hL : ∀ w ∈ L, w ≠ []) :
     (L ++ω ωSequence.const v).flatten = L.flatten ++ω (ωSequence.const v).flatten :=
-  flatten_append (fun k => by simpa [get_const] using List.length_pos_iff.mpr hv) hL
+  flatten_appendωSequence hL fun _ => hv
 
 omit [Inhabited α] in
 private theorem forall_mem_append {K : Set (List α)} {L : List (List α)} {s : ωSequence (List α)}
@@ -363,7 +346,8 @@ private theorem injective_factorizations_of_ne {K : Set (List α)} (hK : [] ∉ 
     exact h₁ w (List.eq_of_mem_replicate hl ▸ hwl)
   have hcflat : c.flatten = (ωSequence.const L₁.flatten).flatten :=
     eq_flatten_const_of_eq_append hu (by
-      rw [← flatten_append (length_pos_of_forall_mem hK hcK) fun w hw => hnK w (h₁ w hw), ← hc])
+      rw [← flatten_appendωSequence (fun w hw => hnK w (h₁ w hw)) fun k h0 => hK (h0 ▸ hcK k),
+        ← hc])
   have hX : ∀ k, (L₂ ++ω c) k ∈ K := forall_mem_append h₂ hcK
   refine ⟨fun n n' heq => ?_, fun n => ⟨forall_mem_append (hRK n) hX, ?_⟩⟩
   · by_contra hnn
@@ -375,8 +359,8 @@ private theorem injective_factorizations_of_ne {K : Set (List α)} (hK : [] ∉ 
     have h' := (append_left_right_injective _ _ _ _ heq rfl).2
     rw [List.replicate_succ, List.flatten_cons, append_append_ωSequence] at h'
     exact hne (eq_of_append_eq_of_flatten_eq hK h₂ h₁ hflat.symm h').symm
-  · rw [flatten_append (length_pos_of_forall_mem hK hX) fun w hw => hnK w (hRK n w hw),
-      flatten_append (length_pos_of_forall_mem hK hcK) fun w hw => hnK w (h₂ w hw), hcflat,
+  · rw [flatten_appendωSequence (fun w hw => hnK w (hRK n w hw)) fun k h0 => hK (h0 ▸ hX k),
+      flatten_appendωSequence (fun w hw => hnK w (h₂ w hw)) fun k h0 => hK (h0 ▸ hcK k), hcflat,
       ← hflat, ← flatten_const_eq_append hu]
     have : (List.replicate n L₁).flatten.flatten = (List.replicate n L₁.flatten).flatten := by
       simp [List.flatten_flatten, List.map_replicate]
@@ -452,7 +436,8 @@ private theorem exists_periodic_cut {K : Set (List α)} (hK : [] ∉ K) {x v : L
       = (ls.drop j).flatten := (flatten_drop_eq_drop hK hls j).symm
     _ = B.flatten ++ω (x ++ω (ωSequence.const v).flatten).drop
           (ls.take (j + d)).flatten.length := by
-      rw [hD, flatten_append hX fun w hw => hnK w (hBK w hw), flatten_drop_eq_drop hK hls]
+      rw [hD, flatten_appendωSequence (fun w hw => hnK w (hBK w hw))
+        fun k => List.length_pos_iff.mp (hX k), flatten_drop_eq_drop hK hls]
     _ = _ := by
       rw [hPB, List.flatten_append, List.length_append, ht, Nat.mul_comm,
         drop_append_const_add_mul hv hpj]
@@ -999,8 +984,8 @@ private theorem flatten_eq_flatten_const_of_shift {K : Set (List α)} (hK : [] �
         using this.symm
   have hfix : s.flatten = (List.replicate m v).flatten ++ω s.flatten := by
     conv_lhs => rw [hflat, hs',
-      flatten_append (fun k => List.length_pos_iff.mpr fun h0 => hK (h0 ▸ hs k))
-      (fun w hw => (List.eq_of_mem_replicate hw) ▸ hv)]
+      flatten_appendωSequence (fun w hw => (List.eq_of_mem_replicate hw) ▸ hv)
+        fun k h0 => hK (h0 ▸ hs k)]
   have hvm : (List.replicate m v).flatten ≠ [] := by
     simpa [List.flatten_eq_nil_iff, List.replicate_eq_nil_iff] using
       (⟨by omega, hv⟩ : m ≠ 0 ∧ v ≠ [])
@@ -1222,31 +1207,57 @@ theorem exists_shift_of_position {φ : ℤ → List α} (hφ : ∀ i, φ i ≠ [
         omega
 
 
-/-- Moving the origin of a bi-infinite concatenation of nonempty words to the start of any word
-`φ p` moves it to some position `c`. -/
-theorem exists_position_of_shift {φ : ℤ → List α} (hφ : ∀ i, φ i ≠ []) (p : ℤ) :
-    ∃ c : ℤ, ∀ m, zetaFlatten (fun i => φ (p + i)) m = zetaFlatten φ (c + m) := by
+/-- Partial sums on `ℤ`: a map `s` with `s 0 = 0` and `s (p + 1) = s p + f p`. -/
+private theorem exists_partialSum (f : ℤ → ℤ) :
+    ∃ s : ℤ → ℤ, s 0 = 0 ∧ ∀ p, s (p + 1) = s p + f p := by
+  let a : ℕ → ℤ := fun n => Nat.rec 0 (fun k r => r + f k) n
+  let b : ℕ → ℤ := fun n => Nat.rec 0 (fun k r => r + f (-(k + 1 : ℕ))) n
+  have ha : ∀ n, a (n + 1) = a n + f n := fun _ => rfl
+  have hb : ∀ n, b (n + 1) = b n + f (-(n + 1 : ℕ)) := fun _ => rfl
+  refine ⟨fun p => a p.toNat - b (-p).toNat, rfl, fun p => ?_⟩
+  rcases le_or_gt 0 p with hp | hp
+  · simp only [show (p + 1).toNat = p.toNat + 1 by omega, show (-(p + 1)).toNat = 0 by omega,
+      show (-p).toNat = 0 by omega, ha, Int.toNat_of_nonneg hp]
+    omega
+  · simp only [show (p + 1).toNat = 0 by omega, show p.toNat = 0 by omega,
+      show (-p).toNat = (-(p + 1)).toNat + 1 by omega, hb,
+      show (((-(p + 1)).toNat + 1 : ℕ) : ℤ) = -p by omega, neg_neg]
+    omega
+
+/-- The start positions `s p` of the words `φ p` in a bi-infinite concatenation `[φ]` of
+nonempty words: `φ 0` starts at `0`, `φ (p + 1)` starts right after `φ p`, and moving the origin
+to the start of `φ p` moves it to the position `s p`. -/
+theorem exists_zetaFlatten_blockStart {φ : ℤ → List α} (hφ : ∀ i, φ i ≠ []) :
+    ∃ s : ℤ → ℤ, s 0 = 0 ∧ (∀ p, s (p + 1) = s p + (φ p).length) ∧
+      ∀ p m, zetaFlatten (fun i => φ (p + i)) m = zetaFlatten φ (s p + m) := by
+  obtain ⟨s, h0, hs⟩ := exists_partialSum fun p => (φ p).length
+  refine ⟨s, h0, hs, fun p => ?_⟩
   induction p using Int.induction_on with
-  | zero => exact ⟨0, fun m => by simp only [zero_add]⟩
+  | zero => simp [h0]
   | succ p ih =>
-    obtain ⟨c, hc⟩ := ih
-    refine ⟨c + (φ p).length, fun m => ?_⟩
+    intro m
     have := zetaFlatten_one_add (φ := fun i => φ (p + i)) (fun i => hφ _) m
     simp only [add_zero] at this
     rw [show (fun i => φ (p + 1 + i)) = fun i => φ (p + (1 + i)) from
-      funext fun i => by rw [add_assoc], this, hc, add_assoc]
+      funext fun i => by rw [add_assoc], this, ih, hs, add_assoc]
   | pred p ih =>
-    obtain ⟨c, hc⟩ := ih
-    refine ⟨c - (φ (-(p : ℤ) - 1)).length, fun m => ?_⟩
+    intro m
     have := zetaFlatten_one_add (φ := fun i => φ (-(p : ℤ) - 1 + i)) (fun i => hφ _)
       (m - (φ (-(p : ℤ) - 1)).length)
     simp only [add_zero] at this
     rw [show (fun i => φ (-(p : ℤ) - 1 + (1 + i))) = fun i => φ (-(p : ℤ) + i) from
-      funext fun i => by congr 1; omega, hc,
-      show ((φ (-(p : ℤ) - 1)).length : ℤ) + (m - (φ (-(p : ℤ) - 1)).length) = m by omega] at this
-    rw [← this]
+      funext fun i => by congr 1; omega, ih, add_sub_cancel] at this
+    rw [← this, show -(p : ℤ) = -(p : ℤ) - 1 + 1 by omega, hs]
     congr 1
+    simp only [add_sub_cancel_right]
     omega
+
+/-- Moving the origin of a bi-infinite concatenation of nonempty words to the start of any word
+`φ p` moves it to some position `c`. -/
+theorem exists_position_of_shift {φ : ℤ → List α} (hφ : ∀ i, φ i ≠ []) (p : ℤ) :
+    ∃ c : ℤ, ∀ m, zetaFlatten (fun i => φ (p + i)) m = zetaFlatten φ (c + m) :=
+  let ⟨s, _, _, hs⟩ := exists_zetaFlatten_blockStart hφ
+  ⟨s p, hs p⟩
 
 /-- The symbols of a bi-infinite concatenation at the positions `0, 1, …` start with the word at
 index `0`. -/
