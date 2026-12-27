@@ -33,6 +33,16 @@ insertion is also an insertion at the time of sending (`Q₁ ⊆ Q₀`), so the 
 of a late insertion can be chosen to split it into late insertions. The channels are built on the
 error patterns of the SID channels (`SIDPattern`).
 
+Limitation: Definition 3.3 lets P-channels act on instances of all word types, including left-
+and bi-infinite ones (`𝓘(X^♦)`), while the channel model here (`Channel`) covers finite and
+right-infinite word schemata only. So `onesLateEven` is shown to be a P-channel on that model
+only; an extension to left- and bi-infinite inputs is not formalized, and it is not immediate:
+by `𝒫₁`, an output factorization must be admissible at every pair of times, so letting infinite
+inputs receive insertions at arbitrary offsets would break the finite blocks. The source notes
+(p. 524) that time "should not be interpreted as physical time" and that insertion and deletion
+channels do not depend on the output time; channels that ignore times are likely the intended
+setting of the remark, but Definition 3.3 does not require it.
+
 What holds over every channel is the reading in the paragraph after the remark: `u = u'`, and
 `x`, `w'` and `x w'` are outputs on `u`, `w` and `u w` at some times
 (`Channel.IsRightDecodable.mem_outputs`, `Channel.IsRightDecodableLeOmega.mem_outputs`). Over
@@ -723,7 +733,7 @@ theorem exists_isPChannel_not_isAdmissibleFor_of_isRightDecodable {d : ℕ} (hd 
     ∃ γ : Channel Bool, γ.IsPChannel ∧ ∃ K : Set (List Bool), γ.IsCorrecting K ∧
       (∀ d', 0 < d' → γ.IsRightDecodable K d') ∧
         ∃ (w w' x y u u' : List Bool) (v : List (List Bool)), .fin w ∈ finMessages K ∧
-          u ∈ K ∧ u' ∈ K ∧ v.length = d ∧ (∀ z ∈ v, z ∈ K) ∧
+          u ∈ K ∧ u' ∈ K ∧ u = u' ∧ v.length = d ∧ (∀ z ∈ v, z ∈ K) ∧
             .fin (x ++ w') ∈ γ.outputs (.fin (u' ++ w)) ∧ y <+: w' ∧
               γ.IsAdmissibleFor [x, y] [u, v.flatten] ∧ ¬γ.IsAdmissibleFor [x, w'] [u, w] := by
   obtain ⟨c, rfl⟩ : ∃ c, d = c + 1 := ⟨d - 1, by omega⟩
@@ -732,7 +742,7 @@ theorem exists_isPChannel_not_isAdmissibleFor_of_isRightDecodable {d : ℕ} (hd 
     true :: (List.replicate (c + 1) false ++ [true, true]), [false, true],
     true :: (List.replicate (c + 1) false ++ [true]), [false], [false],
     List.replicate (c + 1) [false], ⟨List.replicate (c + 1) [false], by simp, by simp⟩, rfl, rfl,
-    by simp, fun z hz => List.eq_of_mem_replicate hz, ⟨0, 1, witness_late c⟩,
+    rfl, by simp, fun z hz => List.eq_of_mem_replicate hz, ⟨0, 1, witness_late c⟩,
     ⟨[true], by simp⟩, witness_admissible c, fun hA => not_late_zeroOne ?_⟩
   simpa [WordSchema.segment, WordSchema.flatten] using
     hA.2.2 0 1 (by simpa using witness_late c) 0 (some 1) ⟨Nat.one_pos, by simp⟩
@@ -913,7 +923,7 @@ theorem exists_isPChannel_not_isAdmissibleForTail_of_isRightDecodableLeOmega {d 
       (∀ d', 0 < d' → γ.IsRightDecodableLeOmega K d') ∧
         ∃ (w w' : WordSchema Bool) (x y u u' : List Bool) (v : List (List Bool)),
           w ∈ finMessages K ∪ omegaMessages K ∧ u ∈ K ∧ u' ∈ K ∧ v.length = d ∧
-            (∀ z ∈ v, z ∈ K) ∧ .fin x ++ w' ∈ γ.outputs (.fin u' ++ w) ∧
+            u = u' ∧ (∀ z ∈ v, z ∈ K) ∧ .fin x ++ w' ∈ γ.outputs (.fin u' ++ w) ∧
               (∃ t, w' = .fin y ++ t) ∧ γ.IsAdmissibleFor [x, y] [u, v.flatten] ∧
                 ¬γ.IsAdmissibleForTail [x] w' [u] w := by
   obtain ⟨c, rfl⟩ : ∃ c, d = c + 1 := ⟨d - 1, by omega⟩
@@ -922,7 +932,7 @@ theorem exists_isPChannel_not_isAdmissibleForTail_of_isRightDecodableLeOmega {d 
     .fin (true :: (List.replicate (c + 1) false ++ [true, true])), [false, true],
     true :: (List.replicate (c + 1) false ++ [true]), [false], [false],
     List.replicate (c + 1) [false], .inl ⟨List.replicate (c + 1) [false], by simp, by simp⟩,
-    rfl, rfl, by simp, fun z hz => List.eq_of_mem_replicate hz, ⟨0, 1, witness_late c⟩,
+    rfl, rfl, by simp, rfl, fun z hz => List.eq_of_mem_replicate hz, ⟨0, 1, witness_late c⟩,
     ⟨.fin [true], by simp⟩, witness_admissible c, fun hA => not_late_zeroOne ?_⟩
   simpa using (hA.2.2 0 1 (by simpa using witness_late c)).1 0 1 Nat.one_pos (by simp)
 
