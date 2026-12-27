@@ -16,6 +16,8 @@ public import CslibFrontier.Crypto.Primitives.Garbling.PointPermute
 public import CslibFrontier.Crypto.Protocols.MPC.Yao.PlainDDHOT.DrawnTransfer
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime.DPi
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.Decoder.Pi
+import CslibFrontier.Computability.Machines.Turing.MultiTape.Probabilistic.AcceptCount
+import CslibFrontier.Computability.Probabilistic.PPT.Extension
 import CslibFrontier.Crypto.Primitives.Garbling.PointPermute.Efficient
 import CslibFrontier.Crypto.Protocols.MPC.Yao.PlainDDHOT.Asymptotic
 import CslibFrontier.Crypto.Protocols.MPC.Yao.PlainDDHOT.Factor
@@ -51,6 +53,20 @@ separation (`Yao.zeroKDF`) for plain-model two-party Yao garbled circuits
   over arbitrary side information `Φ`, rather than `[BellareHoangRogaway2012]`'s per-adversary
   `∀ A ∃ S` `PrvSimSecure` quantifier order; `hPrv` is instantiated directly at the reduction state
   `ComposedReductionState F.Desc`.
+* **Global admissibility in `WithinPlainYaoEnvControl`:** Matching
+  `ControlTime.WithinControlProfile` (and stage 2 of `TwoStageControlWithin`), the
+  security-parameter argument `n` of `WithinPlainYaoEnvControl` is unused. Stage 1 requires a
+  single total extension
+  `ext : ℕ × F.Desc → ProbComp ...` agreeing distributionally with `plainYaoChooseProg` on
+  `(setup m).support` for **all** `m : ℕ` (not only `m = n`) and halting within `B.choose`
+  globally across all `ℕ × F.Desc` (including off-support descriptors). Stage 2 (`Z.guess`) is
+  bounded globally across all `x : GuessInput` (every `x.secParam : ℕ` and every `x.desc : F.Desc`,
+  including off-support descriptors) by `polyControlBudgetToProfile B.guess`, forcing `Z.guess` to
+  be globally `IsPPTOn`. When `WithinPlainYaoEnvControl` appears in the concluded
+  `ProtocolFamily.SemiHonestWithin` statement of
+  `kdfDDHProbFamily_semiHonestWithin_evaluator_of_prvSimUniversal`, the admitted concrete
+  environment class is narrowed accordingly (while still admitting every uniform strict-PPT
+  environment via `exists_withinPlainYaoEnvControl_of_isPPT`).
 * **Weak-KDF separation scope:** Section 5 proves a separation only against a degenerate all-zero
   key-derivation function `zeroKDF n F` (which satisfies `hH_len` for `msgLen m = m + 2` only at
   `m = n`); no weak-DDH or weak-garbling separation is proved here.
@@ -129,50 +145,72 @@ open scoped NNReal
 
 section ResourceModel
 
-/-- Finite-control resource profile for a two-stage plain-model Yao environment `Z`: stage 1
-(`Z.choose`) runs within `ControlProfile`, and stage 2 (`Z.guess`) runs within a length-indexed
-polynomial `PolyControlBudget`. -/
+/-- Global finite-control resource profile for a two-stage plain-model Yao environment `Z`:
+stage 1 (`Z.choose`, via a total extension) runs globally within `ControlProfile`, and stage 2
+(`Z.guess`) runs globally within a length-indexed polynomial `PolyControlBudget` (forcing
+globally `IsPPTOn` stage-2 behavior). -/
 structure PlainYaoEnvControlProfile where
   /-- Stage-1 (`choose`) finite-control profile. -/
   choose : ControlProfile
   /-- Stage-2 (`guess`) polynomial finite-control budget. -/
   guess : PolyControlBudget
 
-/-- Word representation of the stage-1 output of a plain-model Yao environment `Z`. -/
+/-- Word representation of the stage-1 output of a plain-model Yao environment `Z` on supported
+`(n, d)` pairs. -/
 @[expose] noncomputable def plainYaoChooseProg {Fn : Type} {Gs : Scheme Fn}
     (F : PrimeOrderGroupFamily) (H : F.Desc × List Bool → List Bool) (c : ℕ → Params Gs)
-    {I : Finset (Fin 2)} (Z : Environment (kdfDDHProbFamily Gs F H c) I) :
-    ℕ × F.Desc → ProbComp (((i : Fin 2) → (kdfDDHProbEncoding Gs F H c).input.Rep i) × List Bool)
-  | (n, d) =>
+    {setup : ℕ → PMF F.Desc} {I : Finset (Fin 2)}
+    (Z : Environment (kdfDDHProbFamily Gs F H c) setup I) :
+    SupportedDesc (kdfDDHProbFamily Gs F H c) setup →
+      ProbComp (((i : Fin 2) → (kdfDDHProbEncoding Gs F H c).input.Rep i) × List Bool)
+  | ⟨(n, d), hd⟩ =>
     (fun ch => ((fun i => (kdfDDHProbEncoding Gs F H c).input.rep n d i (ch.inputs i)), ch.state))
-      <$> Z.choose n d
+      <$> Z.choose n d hd
 
-/-- Finite-control admissibility for a plain-model Yao environment `Z` at security parameter `n`
-under `B : PlainYaoEnvControlProfile`. -/
+/-- Global finite-control admissibility for a plain-model Yao environment `Z` under profile
+`B : PlainYaoEnvControlProfile`. The security-parameter argument `n` is unused (both conjuncts
+delegate to `ControlTime.WithinControlProfile`, matching the `ℕ`-indexed signature expected by
+`ProtocolFamily.SemiHonestWithin`):
+
+* Stage 1 (`choose`): unlike `Environment.IsPPT.choose`, requires a single total extension
+  `ext : ℕ × F.Desc → ProbComp ...` over all `ℕ × F.Desc` (including off-support descriptors)
+  that agrees distributionally with `plainYaoChooseProg` on `(setup m).support` for **all**
+  `m : ℕ` (not only `m = n`) and satisfies `WithinControlProfile` under `B.choose` globally.
+* Stage 2 (`guess`): bounded **globally across all `x : GuessInput`** (every `x.secParam : ℕ` and
+  every `x.desc : F.Desc`, including off-support descriptors) by `polyControlBudgetToProfile
+  B.guess` (at most `B.guess.tapes` tapes, `B.guess.states` control states, and `B.guess.eval
+  |(encGuessInput E x)|` halting steps). In particular, `Z.guess` must be globally `IsPPTOn`, so
+  environments whose stage 1 exceeds `B.choose` at some `m ≠ n` or whose stage 2 is not globally
+  polynomial-time (including at off-support descriptors) are rejected at every `n`; when
+  `WithinPlainYaoEnvControl` appears in a concluded `ProtocolFamily.SemiHonestWithin`, the
+  admitted concrete environment class is correspondingly narrowed. -/
 @[expose] def WithinPlainYaoEnvControl {Fn : Type} {Gs : Scheme Fn}
     (F : PrimeOrderGroupFamily) (H : F.Desc × List Bool → List Bool) (c : ℕ → Params Gs)
-    {I : Finset (Fin 2)} (n : ℕ) (B : PlainYaoEnvControlProfile)
-    (Z : Environment (kdfDDHProbFamily Gs F H c) I) : Prop :=
+    {setup : ℕ → PMF F.Desc} {I : Finset (Fin 2)} (n : ℕ) (B : PlainYaoEnvControlProfile)
+    (Z : Environment (kdfDDHProbFamily Gs F H c) setup I) : Prop :=
   let E := kdfDDHProbEncoding Gs F H c
-  WithinControlProfile (encProd encUnary E.desc) (encProd (encDPi E.input.enc) encBits) n
-      B.choose (plainYaoChooseProg F H c Z) ∧
+  (∃ ext : ℕ × F.Desc → ProbComp (((i : Fin 2) → E.input.Rep i) × List Bool),
+      (∀ p : SupportedDesc (kdfDDHProbFamily Gs F H c) setup,
+        ProbComp.eval (ext p.val) = ProbComp.eval (plainYaoChooseProg F H c Z p)) ∧
+      WithinControlProfile (encProd encUnary E.desc) (encProd (encDPi E.input.enc) encBits) n
+        B.choose ext) ∧
     WithinControlProfile (encGuessInput (I := I) E) encBool n (polyControlBudgetToProfile B.guess)
       (fun x => Z.guess x.secParam x.desc x.state (x.views, x.outputs))
 
 /-- Zero stage-1 control states cannot satisfy `WithinPlainYaoEnvControl`. -/
 theorem not_withinPlainYaoEnvControl_choose_zero_states {Fn : Type} {Gs : Scheme Fn}
     {F : PrimeOrderGroupFamily} {H : F.Desc × List Bool → List Bool} {c : ℕ → Params Gs}
-    {I : Finset (Fin 2)} (n tapes : ℕ) (profile : ℕ → ℕ) (guess : PolyControlBudget)
-    (Z : Environment (kdfDDHProbFamily Gs F H c) I) :
+    {setup : ℕ → PMF F.Desc} {I : Finset (Fin 2)} (n tapes : ℕ) (profile : ℕ → ℕ)
+    (guess : PolyControlBudget) (Z : Environment (kdfDDHProbFamily Gs F H c) setup I) :
     ¬ WithinPlainYaoEnvControl F H c n ⟨⟨tapes, 0, profile⟩, guess⟩ Z := by
-  rintro ⟨hc, _⟩
+  rintro ⟨⟨_, _, hc⟩, _⟩
   exact not_computesInControlTimeOn_zero_states hc
 
 /-- Zero stage-2 control states cannot satisfy `WithinPlainYaoEnvControl`. -/
 theorem not_withinPlainYaoEnvControl_guess_zero_states {Fn : Type} {Gs : Scheme Fn}
     {F : PrimeOrderGroupFamily} {H : F.Desc × List Bool → List Bool} {c : ℕ → Params Gs}
-    {I : Finset (Fin 2)} (n : ℕ) (choose : ControlProfile) (tapes coeff degree : ℕ)
-    (Z : Environment (kdfDDHProbFamily Gs F H c) I) :
+    {setup : ℕ → PMF F.Desc} {I : Finset (Fin 2)} (n : ℕ) (choose : ControlProfile)
+    (tapes coeff degree : ℕ) (Z : Environment (kdfDDHProbFamily Gs F H c) setup I) :
     ¬ WithinPlainYaoEnvControl F H c n ⟨choose, ⟨tapes, 0, coeff, degree⟩⟩ Z := by
   rintro ⟨_, hg⟩
   exact not_computesInControlTimeOn_zero_states hg
@@ -182,14 +220,26 @@ theorem not_withinPlainYaoEnvControl_guess_zero_states {Fn : Type} {Gs : Scheme 
 parameters `n`. -/
 theorem exists_withinPlainYaoEnvControl_of_isPPT {Fn : Type} {Gs : Scheme Fn}
     {F : PrimeOrderGroupFamily} {H : F.Desc × List Bool → List Bool} {c : ℕ → Params Gs}
-    {I : Finset (Fin 2)} {Z : Environment (kdfDDHProbFamily Gs F H c) I}
+    {setup : ℕ → PMF F.Desc} {I : Finset (Fin 2)}
+    {Z : Environment (kdfDDHProbFamily Gs F H c) setup I}
     (hZ : Z.IsPPT (kdfDDHProbEncoding Gs F H c)) :
     ∃ B : PlainYaoEnvControlProfile, PolynomiallyBounded B.choose.profile ∧
       ∀ n, WithinPlainYaoEnvControl F H c n B Z := by
-  obtain ⟨b₁, hb₁, hw₁⟩ := ControlTime.exists_withinControlProfile_of_isPPTOn hZ.choose
+  let E := kdfDDHProbEncoding Gs F H c
+  have hdec := (Decoder.pair (Decoder.pi (Index := Fin 2) Decoder.bits) Decoder.bits)
+  obtain ⟨ext, hext, hext_eq⟩ := hZ.choose.exists_factor (words := encProd encUnary E.desc)
+    (toWords := Subtype.val) (fun _ => rfl) hdec.computableInPolyTime fun p => by
+      have henc : encProd (encDPi E.input.enc) encBits p =
+          encProd (encPi encBits) encBits (fun i : Fin 2 => (p.1 i : List Bool), p.2) := by
+        simp only [encProd_apply, encDPi_apply, encBits_apply]
+        rfl
+      rw [henc, hdec.decode_enc]
+      rfl
+  obtain ⟨b₁, hb₁, hw₁⟩ := ControlTime.exists_withinControlProfile_of_isPPTOn hext
   obtain ⟨t₂, s₂, c₂, d₂, -, -, hc₂⟩ :=
     ControlTime.exists_computesInControlTimeOn_of_isPPTOn hZ.guess
-  exact ⟨⟨b₁, ⟨t₂, s₂, c₂, d₂⟩⟩, hb₁, fun n => ⟨hw₁ n, hc₂⟩⟩
+  exact ⟨⟨b₁, ⟨t₂, s₂, c₂, d₂⟩⟩, hb₁, fun n =>
+    ⟨⟨ext, fun p => (congrArg ProbComp.eval (hext_eq p)).symm, hw₁ n⟩, hc₂⟩⟩
 
 end ResourceModel
 
@@ -226,7 +276,8 @@ garbler corruption (`{0}`) over arbitrary `(Resource, Within)` whenever `0 < n`.
 theorem indistinguishableWithin_kdfDDHProbFamily_garbler {Fn : Type} {Gs : Scheme Fn}
     (F : PrimeOrderGroupFamily) (setup : ℕ → PMF F.Desc)
     (H : F.Desc × List Bool → List Bool) (msgLen : ℕ → ℕ) (c : ℕ → Params Gs)
-    {Resource : Type*} {Within : ℕ → Resource → Environment (kdfDDHProbFamily Gs F H c) {0} → Prop}
+    {Resource : Type*}
+    {Within : ℕ → Resource → Environment (kdfDDHProbFamily Gs F H c) setup {0} → Prop}
     (hproj : Gs.encode = projectiveEncode) (hcorrect : Gs.Correct)
     (hH : ∀ n, 0 < n → ∀ d ∈ (setup n).support, ∀ r : F.Carrier d,
       (H (d, F.encode d r)).length = msgLen n)
@@ -248,7 +299,8 @@ concrete `ProtocolFamily.SemiHonestWithin` against `{0}` for `Yao.kdfDDHProbFami
 theorem kdfDDHProbFamily_semiHonestWithin_garbler {Fn : Type} {Gs : Scheme Fn}
     {encFn : Fn ↪ List Bool} (F : PrimeOrderGroupFamily) (setup : ℕ → PMF F.Desc)
     (H : F.Desc × List Bool → List Bool) (msgLen : ℕ → ℕ) (c : ℕ → Params Gs)
-    {Resource : Type*} (Within : ℕ → Resource → Environment (kdfDDHProbFamily Gs F H c) {0} → Prop)
+    {Resource : Type*}
+    (Within : ℕ → Resource → Environment (kdfDDHProbFamily Gs F H c) setup {0} → Prop)
     (hproj : Gs.encode = projectiveEncode) (hcorrect : Gs.Correct)
     (hc : ComputableInPolyTime c encUnary (encParams encFn))
     (hinLen : ComputableInPolyTime Gs.inLen encFn encUnary)
@@ -271,7 +323,8 @@ theorem kdfDDHProbFamily_semiHonestWithin_empty {Fn : Type} {Gs : Scheme Fn}
     (F : PrimeOrderGroupFamily) (setup : ℕ → PMF F.Desc)
     (H : F.Desc × List Bool → List Bool) (msgLen : ℕ → ℕ) (c : ℕ → Params Gs)
     (E : (kdfDDHProbFamily Gs F H c).Encoding)
-    {Resource : Type*} (Within : ℕ → Resource → Environment (kdfDDHProbFamily Gs F H c) ∅ → Prop)
+    {Resource : Type*}
+    (Within : ℕ → Resource → Environment (kdfDDHProbFamily Gs F H c) setup ∅ → Prop)
     (hproj : Gs.encode = projectiveEncode) (hcorrect : Gs.Correct)
     (hH : ∀ n, 0 < n → ∀ d ∈ (setup n).support, ∀ r : F.Carrier d,
       (H (d, F.encode d r)).length = msgLen n)
@@ -414,7 +467,7 @@ theorem exists_kdfDDHProbEnvToPrvSim_twoStageControl {Fn : Type} {Gs : Scheme Fn
     (H : F.Desc × List Bool → List Bool) (msgLen : ℕ → ℕ) (c : ℕ → Params Gs)
     (Sm : (n : ℕ) → (d : F.Desc) → (J : Finset (Fin 2)) → CoalitionSimulator
       (maskedOTSchedule (F.Carrier d) (List Bool)) (OTIn (List Bool))
-      (MaskedOTCoins (F.Carrier d)) (OTOut (List Bool)) J)
+      MaskedOTBitCoins (OTOut (List Bool)) J)
     (S₂ : (n : ℕ) → (d : F.Desc) → (J : Finset (Fin 2)) → CoalitionSimulator
       (ddhOTSchedule (F.Carrier d)) (OTIn (F.Carrier d))
       (TwoPartyFamily DDHOTSenderBitCoins (List Bool)) (OTOut (F.Carrier d)) J)
@@ -425,11 +478,11 @@ theorem exists_kdfDDHProbEnvToPrvSim_twoStageControl {Fn : Type} {Gs : Scheme Fn
       (encProd encFn encBits) encBits)
     (hH : ComputableInPolyTime H (encProd F.encDesc encBits) encBits)
     (hmsgLen : ComputableInPolyTime msgLen encUnary encUnary)
-    (hSm : ∀ n d, Sm n d {1} = maskedOTReceiverSim (F.kdfMask H d) (F.kdfPadsProb n d)
-      (BitString.sampleList (msgLen n)))
+    (hSm : ∀ n d, Sm n d {1} = maskedOTReceiverSimWith (F.kdfMask H d) (F.kdfPadsOfBits d)
+      (F.kdfPadBitsProb n d) (BitString.sampleList (msgLen n)))
     (hS₂ : ∀ n d, S₂ n d {1} = F.ddhOTReceiverSimProb n d) :
     ∃ ov : PlainYaoPrvOverhead, ov.Valid ∧
-      ∀ n B (Z : Environment (kdfDDHProbFamily Gs F H c) {1}),
+      ∀ n B (Z : Environment (kdfDDHProbFamily Gs F H c) (fun m => (setup m).eval) {1}),
         WithinPlainYaoEnvControl F H c n B Z →
         TwoStageControlWithin encUnit (encQuery Fn encFn) (encSilentOption encPrvView) encBool
           (encComposedReductionState F.encDesc) n (ov.controlBudget n B)
@@ -456,7 +509,8 @@ theorem exists_kdfDDHProbEnvToPrvSim_twoStageControl {Fn : Type} {Gs : Scheme Fn
     (Simulators.Internal.isPPTOn_kdfDDHProbEnvToPrvSimGuessPrep hc hinLen hH hmsgLen) (.snd _ _)
   let ov : PlainYaoPrvOverhead :=
     ⟨k₁, s₁, c₁, d₁, k₁s, s₁s, c₁s, d₁s, kF, sF, cF, dF, k₂, s₂, c₂, d₂⟩
-  refine ⟨ov, ⟨hc₁, hd₁, hc₁s, hd₁s, hcF, hdF, hc₂, hd₂⟩, fun n B Z ⟨hZc, hZg⟩ => ?_⟩
+  refine ⟨ov, ⟨hc₁, hd₁, hc₁s, hd₁s, hcF, hdF, hc₂, hd₂⟩,
+    fun n B Z ⟨⟨ext, hext_eq, hZc⟩, hZg⟩ => ?_⟩
   refine ⟨⟨fun p => (ov.chooseProfile B).profile (encProd encUnary encUnit p).length,
       fun _ _ => le_rfl, ?_⟩,
     ⟨fun p => (polyControlBudgetToProfile (ov.controlBudget n B).guess).profile
@@ -465,13 +519,16 @@ theorem exists_kdfDDHProbEnvToPrvSim_twoStageControl {Fn : Type} {Gs : Scheme Fn
           p).length,
       fun p => le_rfl, ?_⟩⟩
   · exact (hsp₁ n (ControlTime.wrapControlProfile k₁ s₁ c₁ d₁ B.choose) _
-      (hwrap₁ n B.choose (plainYaoChooseProg F H c Z) hZc)).congr fun p => by
-      dsimp only [kdfDDHProbEnvToPrvSim, plainYaoChooseProg, choosePrvPost, kdfDDHProbEncoding,
-        inputEncoding]
-      simp only [ProbComp.eval_bind, ProbComp.eval_map, ProbComp.eval_pure]
-      refine congrArg (PMF.bind _) (funext fun d => ?_)
-      rw [PMF.map_comp, ← PMF.bind_pure_comp]
-      congr 1
+      (hwrap₁ n B.choose ext hZc)).congr fun p => by
+      dsimp only [kdfDDHProbEnvToPrvSim, choosePrvPost]
+      simp only [ProbComp.eval_bind, Function.comp_def]
+      refine PMF.bind_congr_on_support (ProbComp.eval (setup p.1)) _ _ fun d hd => ?_
+      simp only [hd, ↓reduceDIte, ProbComp.eval_map]
+      rw [hext_eq ⟨(p.1, d), hd⟩]
+      simp only [plainYaoChooseProg, kdfDDHProbEncoding, inputEncoding, ProbComp.eval_map,
+        ProbComp.eval_bind, ProbComp.eval_pure, ← PMF.bind_pure_comp, PMF.bind_bind,
+        PMF.pure_bind, Function.comp_def]
+      rfl
   · obtain ⟨W, hWZ, hWctrl⟩ := hfactorW n B.guess
       (fun y => Z.guess y.secParam y.desc y.state (y.views, y.outputs)) hZg
     refine ((hsp₂ n _ W hWctrl).mono le_rfl le_rfl fun p =>
@@ -553,25 +610,33 @@ private theorem exists_roundEnvToDist_withinControl {Fn : Type} {Gs : Scheme Fn}
     {X : Type} (encX : X ↪ List Bool) (toPair : X → ℕ × F.Desc)
     (Glue : X × ((Fin 2 → List Bool) × List Bool) →
       ProbComp (ℕ × F.Desc × List Bool × List Bool × List Bool))
-    (mkDist : Environment (kdfDDHProbFamily Gs F H c) {1} → X → ProbComp Bool)
+    (mkDist : {setup : ℕ → PMF F.Desc} → Environment (kdfDDHProbFamily Gs F H c) setup {1} →
+      X → ProbComp Bool)
     (hprep₁ : ComputableInPolyTime toPair encX (encProd encUnary F.encDesc))
     (hglue : IsPPTOn (encProd encX (encProd (encPi encBits) encBits))
       (encGuessInputFields (kdfDDHProbEncoding Gs F H c)) Glue)
-    (hfac : ∀ (Z : Environment (kdfDDHProbFamily Gs F H c) {1})
+    (hfac : ∀ {setup : ℕ → PMF F.Desc} (Z : Environment (kdfDDHProbFamily Gs F H c) setup {1})
+      (C : ℕ × F.Desc → ProbComp ((Fin 2 → List Bool) × List Bool))
+      (_ : ∀ n d (hd : d ∈ (setup n).support), ProbComp.eval (C (n, d)) =
+        ProbComp.eval ((fun ch => ((fun i : Fin 2 =>
+          (kdfDDHProbEncoding Gs F H c).input.rep n d i (ch.inputs i) : Fin 2 → List Bool),
+          ch.state)) <$> Z.choose n d hd))
       (W : ℕ × F.Desc × List Bool × List Bool × List Bool → ProbComp Bool),
       (∀ x : GuessInput (kdfDDHProbFamily Gs F H c) {1},
         Z.guess x.secParam x.desc x.state (x.views, x.outputs) = W (x.secParam, x.desc, x.state,
           (kdfDDHProbEncoding Gs F H c).view.encCoalition x.secParam x.desc {1} x.views,
           (kdfDDHProbEncoding Gs F H c).output.encAll x.secParam x.desc x.outputs)) →
-      ∀ x : X, ProbComp.eval (mkDist Z x) = ProbComp.eval (do
-        let c₁ ← (fun ch => ((fun i : Fin 2 =>
-          (kdfDDHProbEncoding Gs F H c).input.rep (toPair x).1 (toPair x).2 i (ch.inputs i)),
-          ch.state)) <$> Z.choose (toPair x).1 (toPair x).2
-        Glue (x, c₁) >>= W)) :
+      ∀ x : X, (toPair x).2 ∈ (setup (toPair x).1).support →
+        ProbComp.eval (mkDist Z x) = ProbComp.eval (do
+          let c₁ ← C (toPair x)
+          Glue (x, c₁) >>= W)) :
     ∃ ov : RoundDistOverhead, ov.Valid ∧
-      ∀ n B (Z : Environment (kdfDDHProbFamily Gs F H c) {1}),
+      ∀ n B {setup : ℕ → PMF F.Desc} (Z : Environment (kdfDDHProbFamily Gs F H c) setup {1}),
         WithinPlainYaoEnvControl F H c n B Z →
-        ControlTime.WithinControlProfile encX encBool n (ov.controlProfile B) (mkDist Z) := by
+        ∃ D : X → ProbComp Bool,
+          ControlTime.WithinControlProfile encX encBool n (ov.controlProfile B) D ∧
+          ∀ x : X, (toPair x).2 ∈ (setup (toPair x).1).support →
+            ProbComp.eval (D x) = ProbComp.eval (mkDist Z x) := by
   let E := kdfDDHProbEncoding Gs F H c
   obtain ⟨kF, sF, cF, dF, hcF, hdF, hfactorW⟩ := exists_withinControlProfile_factor_bool
     (input := encGuessInput E) (words := encGuessInputFields E)
@@ -593,26 +658,35 @@ private theorem exists_roundEnvToDist_withinControl {Fn : Type} {Gs : Scheme Fn}
   obtain ⟨kWrap, sWrap, cWrap, dWrap, hcW, hdW, htwo⟩ := Encryption.exists_twoStage_controlTime
     hprep₁ (hglue.preprocess (computableInPolyTime_gluePair F H c encX)) hprep₂ hpost
   let ov : RoundDistOverhead := ⟨kF, sF, cF, dF, kWrap, sWrap, cWrap, dWrap⟩
-  refine ⟨ov, ⟨hcF, hdF, hcW, hdW⟩, fun n B Z ⟨hZc, hZg⟩ => ?_⟩
+  refine ⟨ov, ⟨hcF, hdF, hcW, hdW⟩, fun n B {setup} Z ⟨⟨ext, hext_eq, hZc⟩, hZg⟩ => ?_⟩
   obtain ⟨W, hWZ, hWctrl⟩ := hfactorW n B.guess
     (fun y => Z.guess y.secParam y.desc y.state (y.views, y.outputs)) hZg
   change WithinControlProfile (encProd encUnary F.encDesc) (encProd (encDPi E.input.enc) encBits)
-    n B.choose (plainYaoChooseProg F H c Z) at hZc
-  refine (htwo n _ (plainYaoChooseProg F H c Z) W hZc hWctrl).congr fun x => ?_
-  have hheq := hfac Z W hWZ x
-  dsimp only [E, kdfDDHProbEncoding, PartyEncoding.rep, plainYaoChooseProg] at hheq ⊢
-  simp only [ProbComp.eval_bind, ProbComp.eval_map, ProbComp.eval_pure, PMF.bind_map,
-    PMF.bind_pure, Function.comp_def] at hheq ⊢
-  exact hheq.symm
+    n B.choose ext at hZc
+  refine ⟨fun x => do
+      let c₁ ← ext (toPair x)
+      Glue (x, (fun i => (c₁.1 i : List Bool), c₁.2)) >>= W,
+    (htwo n _ ext W hZc hWctrl).congr fun x => by
+      dsimp only
+      simp only [ProbComp.eval_bind, ProbComp.eval_pure, PMF.bind_pure]
+      rfl,
+    fun x hx => ?_⟩
+  have hCeq : ∀ n' d' (hd' : d' ∈ (setup n').support),
+      ProbComp.eval (ext (n', d')) =
+        ProbComp.eval ((fun ch => ((fun i : Fin 2 =>
+          (kdfDDHProbEncoding Gs F H c).input.rep n' d' i (ch.inputs i) : Fin 2 → List Bool),
+          ch.state)) <$> Z.choose n' d' hd') := fun n' d' hd' => hext_eq ⟨(n', d'), hd'⟩
+  exact (hfac Z ext hCeq W hWZ x hx).symm
 
 /-- Fixed environment-independent finite-control lift from `WithinPlainYaoEnvControl` into
-`WithinKDFControl` for `roundEnvToKDFDistinguisher` with explicit `RoundDistOverhead`. -/
+`WithinKDFControl` for `roundEnvToKDFDistinguisher` with explicit `RoundDistOverhead`, yielding a
+distinguisher agreeing distributionally on every supported group description. -/
 theorem exists_roundEnvToKDF_withinKDFControl {Fn : Type} {Gs : Scheme Fn}
     {encFn : Fn ↪ List Bool} (F : PrimeOrderGroupFamily) (H : F.Desc × List Bool → List Bool)
     (msgLen : ℕ → ℕ) (c : ℕ → Params Gs) (L : ℕ → ℕ)
     (Sm : (n : ℕ) → (d : F.Desc) → (J : Finset (Fin 2)) → CoalitionSimulator
       (maskedOTSchedule (F.Carrier d) (List Bool)) (OTIn (List Bool))
-      (MaskedOTCoins (F.Carrier d)) (OTOut (List Bool)) J)
+      MaskedOTBitCoins (OTOut (List Bool)) J)
     (S₂ : (n : ℕ) → (d : F.Desc) → (J : Finset (Fin 2)) → CoalitionSimulator
       (ddhOTSchedule (F.Carrier d)) (OTIn (F.Carrier d))
       (TwoPartyFamily DDHOTSenderBitCoins (List Bool)) (OTOut (F.Carrier d)) J)
@@ -629,34 +703,45 @@ theorem exists_roundEnvToKDF_withinKDFControl {Fn : Type} {Gs : Scheme Fn}
     (hH : ComputableInPolyTime H (encProd F.encDesc encBits) encBits)
     (hmsgLen : ComputableInPolyTime msgLen encUnary encUnary)
     (hL : ComputableInPolyTime L encUnary encUnary)
-    (hSm : ∀ n d, Sm n d {1} = maskedOTReceiverSim (F.kdfMask H d) (F.kdfPadsProb n d)
-      (BitString.sampleList (msgLen n)))
+    (hSm : ∀ n d, Sm n d {1} = maskedOTReceiverSimWith (F.kdfMask H d) (F.kdfPadsOfBits d)
+      (F.kdfPadBitsProb n d) (BitString.sampleList (msgLen n)))
     (hS₂ : ∀ n d, S₂ n d {1} = F.ddhOTReceiverSimProb n d) :
     ∃ ovKDF : RoundDistOverhead, ovKDF.Valid ∧
-      ∀ n B (Z : Environment (kdfDDHProbFamily Gs F H c) {1}),
+      ∀ n B {setup : ℕ → PMF F.Desc} (Z : Environment (kdfDDHProbFamily Gs F H c) setup {1}),
         WithinPlainYaoEnvControl F H c n B Z →
-        F.WithinKDFControl n (ovKDF.controlProfile B)
-          (F.roundEnvToKDFDistinguisher H
-            (F.padHidingEnv H F.kdfPadsProb S₂ (kdfDDHDrawnTransferEnv F H c Sm S₂ Z L))) :=
-  exists_roundEnvToDist_withinControl F H c F.encKDFInput
+        ∃ D : F.KDFDistinguisher,
+          F.WithinKDFControl n (ovKDF.controlProfile B) D ∧
+          ∀ n' d, d ∈ (setup n').support → ∀ u v key,
+            ProbComp.eval (D n' d u v key) =
+              ProbComp.eval (F.roundEnvToKDFDistinguisher H
+                (F.padHidingEnv H F.kdfPadsProb S₂
+                  (F.castMaskedOTDDHProbRoundEnv (kdfDDHDrawnTransferEnv F H c Sm S₂ Z L)))
+                n' d u v key) := by
+  obtain ⟨ovKDF, hovKDF, hctrl⟩ := exists_roundEnvToDist_withinControl F H c F.encKDFInput
     (fun k : F.KDFInput => (k.secParam, k.groupParameters))
     (kdfDDHDrawnTransferKDFGlue F H msgLen c L)
     (fun Z k => F.roundEnvToKDFDistinguisher H
-      (F.padHidingEnv H F.kdfPadsProb S₂ (kdfDDHDrawnTransferEnv F H c Sm S₂ Z L))
+      (F.padHidingEnv H F.kdfPadsProb S₂
+        (F.castMaskedOTDDHProbRoundEnv (kdfDDHDrawnTransferEnv F H c Sm S₂ Z L)))
       k.secParam k.groupParameters k.leftPublic k.rightPublic k.key)
     ((F.encKDFInput_secParam_polyTime .id').prod (F.encKDFInput_groupParameters_polyTime .id'))
     (isPPTOn_kdfDDHDrawnTransferKDFGlue hc hinLen hcoins hgb heval hdec hH hmsgLen hL)
-    fun Z W hWZ k => eval_roundEnvToKDFDistinguisher_padHidingEnv_factor F H msgLen c Sm S₂ Z L W
-      hWZ hSm hS₂ k
+    fun Z C hCeq W hWZ k hk => eval_roundEnvToKDFDistinguisher_padHidingEnv_factor F H msgLen c
+      Sm S₂ Z L C hCeq W hWZ hSm hS₂ k hk
+  refine ⟨ovKDF, hovKDF, fun n B {setup} Z hZ => ?_⟩
+  obtain ⟨D, hDctrl, hDeq⟩ := hctrl n B Z hZ
+  exact ⟨fun n' d u v key => D ⟨⟨n', d, u, v⟩, key⟩, hDctrl,
+    fun n' d hd u v key => hDeq ⟨⟨n', d, u, v⟩, key⟩ hd⟩
 
 /-- Fixed environment-independent finite-control lift from `WithinPlainYaoEnvControl` into
-`WithinDDHControl` for `roundEnvToDDHDistinguisher` with explicit `RoundDistOverhead`. -/
+`WithinDDHControl` for `roundEnvToDDHDistinguisher` with explicit `RoundDistOverhead`, yielding a
+distinguisher agreeing distributionally on every supported group description. -/
 theorem exists_roundEnvToDDH_withinDDHControl {Fn : Type} {Gs : Scheme Fn}
     {encFn : Fn ↪ List Bool} (F : PrimeOrderGroupFamily) (H : F.Desc × List Bool → List Bool)
     (msgLen : ℕ → ℕ) (c : ℕ → Params Gs) (L : ℕ → ℕ)
     (Sm : (n : ℕ) → (d : F.Desc) → (J : Finset (Fin 2)) → CoalitionSimulator
       (maskedOTSchedule (F.Carrier d) (List Bool)) (OTIn (List Bool))
-      (MaskedOTCoins (F.Carrier d)) (OTOut (List Bool)) J)
+      MaskedOTBitCoins (OTOut (List Bool)) J)
     (S₂ : (n : ℕ) → (d : F.Desc) → (J : Finset (Fin 2)) → CoalitionSimulator
       (ddhOTSchedule (F.Carrier d)) (OTIn (F.Carrier d))
       (TwoPartyFamily DDHOTSenderBitCoins (List Bool)) (OTOut (F.Carrier d)) J)
@@ -673,25 +758,35 @@ theorem exists_roundEnvToDDH_withinDDHControl {Fn : Type} {Gs : Scheme Fn}
     (hH : ComputableInPolyTime H (encProd F.encDesc encBits) encBits)
     (hmsgLen : ComputableInPolyTime msgLen encUnary encUnary)
     (hL : ComputableInPolyTime L encUnary encUnary)
-    (hSm : ∀ n d, Sm n d {1} = maskedOTReceiverSim (F.kdfMask H d) (F.kdfPadsProb n d)
-      (BitString.sampleList (msgLen n)))
+    (hSm : ∀ n d, Sm n d {1} = maskedOTReceiverSimWith (F.kdfMask H d) (F.kdfPadsOfBits d)
+      (F.kdfPadBitsProb n d) (BitString.sampleList (msgLen n)))
     (hS₂ : ∀ n d, S₂ n d {1} = F.ddhOTReceiverSimProb n d) :
     ∃ ovDDH : RoundDistOverhead, ovDDH.Valid ∧
-      ∀ n B (Z : Environment (kdfDDHProbFamily Gs F H c) {1}),
+      ∀ n B {setup : ℕ → PMF F.Desc} (Z : Environment (kdfDDHProbFamily Gs F H c) setup {1}),
         WithinPlainYaoEnvControl F H c n B Z →
-        F.WithinDDHControl n (ovDDH.controlProfile B)
-          (F.roundEnvToDDHDistinguisher
-            (F.padTransferEnv H F.kdfPadsProb S₂ (kdfDDHDrawnTransferEnv F H c Sm S₂ Z L))) :=
-  exists_roundEnvToDist_withinControl F H c F.encDDHInput
+        ∃ D : F.DDHDistinguisher,
+          F.WithinDDHControl n (ovDDH.controlProfile B) D ∧
+          ∀ n' d, d ∈ (setup n').support → ∀ u v w,
+            ProbComp.eval (D n' d u v w) =
+              ProbComp.eval (F.roundEnvToDDHDistinguisher
+                (F.padTransferEnv H F.kdfPadsProb S₂
+                  (F.castMaskedOTDDHProbRoundEnv (kdfDDHDrawnTransferEnv F H c Sm S₂ Z L)))
+                n' d u v w) := by
+  obtain ⟨ovDDH, hovDDH, hctrl⟩ := exists_roundEnvToDist_withinControl F H c F.encDDHInput
     (fun x : F.DDHInput => (x.secParam, x.groupParameters))
     (kdfDDHDrawnTransferDDHGlue F H msgLen c L)
     (fun Z x => F.roundEnvToDDHDistinguisher
-      (F.padTransferEnv H F.kdfPadsProb S₂ (kdfDDHDrawnTransferEnv F H c Sm S₂ Z L))
+      (F.padTransferEnv H F.kdfPadsProb S₂
+        (F.castMaskedOTDDHProbRoundEnv (kdfDDHDrawnTransferEnv F H c Sm S₂ Z L)))
       x.secParam x.groupParameters x.leftPublic x.rightPublic x.candidateShared)
     ((F.encDDHInput_secParam_polyTime .id').prod (F.encDDHInput_groupParameters_polyTime .id'))
     (isPPTOn_kdfDDHDrawnTransferDDHGlue hc hinLen hcoins hgb heval hdec hH hmsgLen hL)
-    fun Z W hWZ x => eval_roundEnvToDDHDistinguisher_padTransferEnv_factor F H msgLen c Sm S₂ Z L W
-      hWZ hSm hS₂ x
+    fun Z C hCeq W hWZ x hx => eval_roundEnvToDDHDistinguisher_padTransferEnv_factor F H msgLen c
+      Sm S₂ Z L C hCeq W hWZ hSm hS₂ x hx
+  refine ⟨ovDDH, hovDDH, fun n B {setup} Z hZ => ?_⟩
+  obtain ⟨D, hDctrl, hDeq⟩ := hctrl n B Z hZ
+  exact ⟨fun n' d u v w => D ⟨⟨n', d, u, v⟩, w⟩, hDctrl,
+    fun n' d hd u v w => hDeq ⟨⟨n', d, u, v⟩, w⟩ hd⟩
 
 end EvaluatorReductions
 
@@ -724,7 +819,11 @@ Note: fixes a single universal `prv.sim` simulator `S : ℕ → PrvSimulator Λ`
 of the **novel** `Garbling.Scheme.PrvSimSecureUniversal`,
 `manual/programs-crypto-and-probability/assumptions.md`) instantiated at
 `ComposedReductionState F.Desc` over arbitrary side information `Φ`, rather than quantifying
-`∀ A ∃ S`. -/
+`∀ A ∃ S`. In addition, `WithinPlainYaoEnvControl` in the concluded `SemiHonestWithin` ignores
+`n`, requires stage-1 agreement with a single `B.choose`-bounded total extension on
+`(setup m).support` for all `m : ℕ`, and constrains `Z.guess` globally across all
+`x : GuessInput` (every `x.secParam : ℕ` and every `x.desc : F.Desc`, including off-support
+descriptors) to be `IsPPTOn`, narrowing the concluded concrete adversary class accordingly. -/
 theorem kdfDDHProbFamily_semiHonestWithin_evaluator_of_prvSimUniversal
     {Fn : Type} {Gs : Scheme Fn}
     {encFn : Fn ↪ List Bool} (F : PrimeOrderGroupFamily)
@@ -777,8 +876,8 @@ theorem kdfDDHProbFamily_semiHonestWithin_evaluator_of_prvSimUniversal
               (εDDH n (ovDDH.controlProfile B) + 18 / 2 ^ n))) := by
   let Sm := Simulators.Internal.evaluatorSm F H msgLen
   let S₂ := Simulators.Internal.evaluatorS₂ F
-  have hSm : ∀ n d, Sm n d {1} = maskedOTReceiverSim (F.kdfMask H d) (F.kdfPadsProb n d)
-      (BitString.sampleList (msgLen n)) :=
+  have hSm : ∀ n d, Sm n d {1} = maskedOTReceiverSimWith (F.kdfMask H d) (F.kdfPadsOfBits d)
+      (F.kdfPadBitsProb n d) (BitString.sampleList (msgLen n)) :=
     fun _ _ => dite_eq_left rfl
   have hS₂ : ∀ n d, S₂ n d {1} = F.ddhOTReceiverSimProb n d :=
     fun _ _ => dite_eq_left rfl
@@ -806,9 +905,57 @@ theorem kdfDDHProbFamily_semiHonestWithin_evaluator_of_prvSimUniversal
           εPrv n (ovPrv.controlBudget n B) :=
       hPrv n (ovPrv.controlBudget n B) (kdfDDHProbEnvToPrvSim F setup H c Sm S₂ Z)
         (hPrv_ctrl n B Z hZ)
-    have h2 := hKDF n (ovKDF.controlProfile B) _ (hKDF_ctrl n B Z hZ)
-    rw [Game.advantage_comm] at h2
-    have h3 := hDDH n (ovDDH.controlProfile B) _ (hDDH_ctrl n B Z hZ)
+    obtain ⟨Dkdf, hDkdf_ctrl, hDkdf_eq⟩ := hKDF_ctrl n B Z hZ
+    have h2 := hKDF n (ovKDF.controlProfile B) Dkdf hDkdf_ctrl
+    have h2_eq :
+        Game.advantage
+            (F.kdfIdealGame (fun n => (setup n).eval) msgLen
+              (F.roundEnvToKDFDistinguisher H
+                (F.padHidingEnv H F.kdfPadsProb S₂
+                  (F.castMaskedOTDDHProbRoundEnv (kdfDDHDrawnTransferEnv F H c Sm S₂ Z L)))) n)
+            (F.kdfRealGame (fun n => (setup n).eval) H
+              (F.roundEnvToKDFDistinguisher H
+                (F.padHidingEnv H F.kdfPadsProb S₂
+                  (F.castMaskedOTDDHProbRoundEnv (kdfDDHDrawnTransferEnv F H c Sm S₂ Z L)))) n) =
+          Game.advantage
+            (F.kdfRealGame (fun n => (setup n).eval) H Dkdf n)
+            (F.kdfIdealGame (fun n => (setup n).eval) msgLen Dkdf n) := by
+      rw [Game.advantage_comm]
+      refine congrArg₂ Game.advantage ?_ ?_
+      · refine PMF.bind_congr_on_support (ProbComp.eval (setup n)) _ _ fun d hd => ?_
+        refine congrArg (PMF.bind _) (funext fun a => congrArg (PMF.bind _) (funext fun b =>
+          congrArg (PMF.bind _) (funext fun r => (hDkdf_eq n d hd _ _ _).symm)))
+      · refine PMF.bind_congr_on_support (ProbComp.eval (setup n)) _ _ fun d hd => ?_
+        refine congrArg (PMF.bind _) (funext fun a => congrArg (PMF.bind _) (funext fun b =>
+          congrArg (PMF.bind _) (funext fun key => (hDkdf_eq n d hd _ _ _).symm)))
+    rw [← h2_eq] at h2
+    obtain ⟨Dddh, hDddh_ctrl, hDddh_eq⟩ := hDDH_ctrl n B Z hZ
+    have h3 := hDDH n (ovDDH.controlProfile B) Dddh hDddh_ctrl
+    have h3_eq :
+        Game.advantage
+            (F.ddhRealGame (fun n => (setup n).eval)
+              (F.roundEnvToDDHDistinguisher
+                (F.padTransferEnv H F.kdfPadsProb S₂
+                  (F.castMaskedOTDDHProbRoundEnv (kdfDDHDrawnTransferEnv F H c Sm S₂ Z L)))) n)
+            (F.ddhRandomGame (fun n => (setup n).eval)
+              (F.roundEnvToDDHDistinguisher
+                (F.padTransferEnv H F.kdfPadsProb S₂
+                  (F.castMaskedOTDDHProbRoundEnv (kdfDDHDrawnTransferEnv F H c Sm S₂ Z L)))) n) =
+          Game.advantage
+            (F.ddhRealGame (fun n => (setup n).eval) Dddh n)
+            (F.ddhRandomGame (fun n => (setup n).eval) Dddh n) := by
+      refine congrArg₂ Game.advantage ?_ ?_
+      · rw [F.ddhRealGame_eq, F.ddhRealGame_eq]
+        refine PMF.bind_congr_on_support (ProbComp.eval (setup n)) _ _ fun d hd => ?_
+        simp only [ddhRealExperiment, pmf_norm]
+        refine congrArg (PMF.bind _) (funext fun a => congrArg (PMF.bind _) (funext fun b =>
+          (hDddh_eq n d hd _ _ _).symm))
+      · rw [F.ddhRandomGame_eq, F.ddhRandomGame_eq]
+        refine PMF.bind_congr_on_support (ProbComp.eval (setup n)) _ _ fun d hd => ?_
+        simp only [ddhRandomExperiment, pmf_norm]
+        refine congrArg (PMF.bind _) (funext fun a => congrArg (PMF.bind _) (funext fun b =>
+          congrArg (PMF.bind _) (funext fun r => (hDddh_eq n d hd _ _ _).symm)))
+    rw [← h3_eq] at h3
     calc _ ≤ _ := hmul
       _ ≤ εPrv n (ovPrv.controlBudget n B) +
             2 ^ L n * (εKDF n (ovKDF.controlProfile B) +
@@ -943,20 +1090,21 @@ private def zeroKDFOut (family : List Bool → List Bool → List Bool)
   let pair := (Decoder.pair Decoder.bits Decoder.bits).decode ((words.drop 3).headD [])
   evaluatorOutput (PointPermute.scheme family) msg (fun (_ : Fin 1) => pair.2)
 
-private lemma mem_support_realJoint_maskedOT {G M : Type} (mask unmask : G → M → M)
-    (pads : ProbComp (G × G)) {sc₂ : Schedule 2 noOracleSpec} {Coins₂ : Fin 2 → Type}
+private lemma mem_support_realJoint_maskedOT {G C M : Type} (mask unmask : G → M → M)
+    (toPads : C → G × G) (sampleCoins : ProbComp C)
+    {sc₂ : Schedule 2 noOracleSpec} {Coins₂ : Fin 2 → Type}
     (Sub : Protocol 2 noOracleSpec sc₂ ((otSpec G).Query ()) Coins₂ ((otSpec G).Answer ()))
     (J : Finset (Fin 2)) (h1 : (1 : Fin 2) ∈ J) (x : (i : Fin 2) → OTIn M i) {r}
-    (hr : r ∈ (((maskedOT mask unmask pads).compose fun _ => Sub).realJoint
+    (hr : r ∈ (((maskedOTWith mask unmask toPads sampleCoins).compose fun _ => Sub).realJoint
         noOracleWorld J x).support) :
-    ∃ (c_mot : G × G)
+    ∃ (c_mot : C)
       (r_ddh : (s : subCoalition (Function.Embedding.refl (Fin 2)) J) → sc₂.Received s.val),
       (r.1 ⟨1, h1⟩).received =
         Schedule.Received.append
           (pushScheduleReceivedRestrict (Function.Embedding.refl (Fin 2)) J sc₂ r_ddh ⟨1, h1⟩)
-          ((fun _ => maskedOTMsg mask (x 0) c_mot), ()) := by
+          ((fun _ => maskedOTMsg mask (x 0) (toPads c_mot)), ()) := by
   rw [Protocol.realJoint_compose_eq_kernelRun] at hr
-  supp_cases hr [maskedOT, kernelRun.eq_3, kernelRun.eq_2, kernelRun.eq_1, PMF.pure_map] with
+  supp_cases hr [maskedOTWith, kernelRun.eq_3, kernelRun.eq_2, kernelRun.eq_1, PMF.pure_map] with
     ⟨c, -, _, ⟨r_ddh, -, _, ⟨_, rfl, rfl⟩, rfl⟩, rfl⟩
   exact ⟨c 0, fun s => (r_ddh.1 s).received, rfl⟩
 
@@ -967,7 +1115,7 @@ private lemma receivedWords_kdfDDH_andGate_one (F : PrimeOrderGroupFamily)
     (subCoins : (s : subCoalition (Function.Embedding.refl (Fin 2)) ({1} : Finset (Fin 2))) →
       Schedule.ComposedCoins
         (fun _ => Schedule.ComposedCoins (fun _ => TwoPartyFamily DDHOTSenderBitCoins (List Bool))
-          (MaskedOTCoins (F.Carrier d)) (maskedOTSchedule (F.Carrier d) (List Bool)))
+          MaskedOTBitCoins (maskedOTSchedule (F.Carrier d) (List Bool)))
         (fun _ => Unit) (seqBatchOTSchedule 1 (List Bool)) s.val)
     (r_ddh : (s : subCoalition (Function.Embedding.refl (Fin 2))
         (subCoalition (Function.Embedding.refl (Fin 2)) {1})) →
@@ -1113,7 +1261,7 @@ private lemma realGame_support_zeroKDFEnv (F : PrimeOrderGroupFamily)
   rcases mem_support_kernelRun_seqOTSteps_one _ _ _ _ _ ‹_ ∈ (kernelRun _ _ _ _).support› with
     ⟨r_mot, hr_mot, rfl⟩
   rcases mem_support_realJoint_maskedOT (F.kdfMask (zeroKDF n F) d) (F.kdfMask (zeroKDF n F) d)
-    (F.kdfPadsProb n d) (F.ddhOTProbProtocol n d)
+    (F.kdfPadsOfBits d) (F.kdfPadBitsProb n d) (F.ddhOTProbProtocol n d)
     (subCoalition (Function.Embedding.refl (Fin 2)) {1})
     (mem_subCoalition.2 (Finset.mem_singleton_self 1)) _ hr_mot with ⟨c_mot, r_ddh, hmot⟩
   refine (receivedWords_kdfDDH_andGate_one F family n d _ _ _ _ r_ddh _
@@ -1133,12 +1281,12 @@ private lemma realGame_support_zeroKDFEnv (F : PrimeOrderGroupFamily)
       (PointPermute.scheme family).coins n andGateCircuit :=
     BitString.mem_support_uniformList_iff.mp
       (BitString.eval_sampleList _ ▸ (ProbComp.mem_support_pi_iff _ r_coins).mp hr_coins 0)
-  have hdec : (fun _ : Fin 1 => F.kdfMask (zeroKDF n F) d c_mot.2
+  have hdec : (fun _ : Fin 1 => F.kdfMask (zeroKDF n F) d (F.kdfPadsOfBits d c_mot).2
       (garblerOffer (PointPermute.scheme family) n (andGateParams family) (r_coins 0)
         ⟨0, Nat.zero_lt_one⟩ true)) =
       fun j : Fin 1 => garblerOffer (PointPermute.scheme family) n (andGateParams family)
         (r_coins 0) j true :=
-    funext fun j => (Fin.eq_zero j).symm ▸ kdfMask_zeroKDF F d n c_mot.2 _ hlen
+    funext fun j => (Fin.eq_zero j).symm ▸ kdfMask_zeroKDF F d n (F.kdfPadsOfBits d c_mot).2 _ hlen
   have hrun := runOutput_eq (G := PointPermute.scheme family) rfl
     (PointPermute.scheme_isValid family).correct hn (andGateParams family)
     (Fin.cases (motive := fun i => Input (andGateParams family) i)
@@ -1146,7 +1294,7 @@ private lemma realGame_support_zeroKDFEnv (F : PrimeOrderGroupFamily)
   dsimp only [runOutput] at hrun
   rw [ev_andGateCircuit, Bool.and_true] at hrun
   change evaluatorOutput _ _
-      (fun _ : Fin 1 => F.kdfMask (zeroKDF n F) d c_mot.2
+      (fun _ : Fin 1 => F.kdfMask (zeroKDF n F) d (F.kdfPadsOfBits d c_mot).2
         (garblerOffer (PointPermute.scheme family) n (andGateParams family) (r_coins 0)
           ⟨0, Nat.zero_lt_one⟩ true)) = [b]
   rw [hdec]
@@ -1251,10 +1399,10 @@ private lemma plainYao_andChooseWord_isPPT (F : PrimeOrderGroupFamily) :
 received transcript, evaluates the garbled AND gate on `(b, true)` to recover `b`, and tests
 equality with the saved bit. -/
 noncomputable def zeroKDFEnv (F : PrimeOrderGroupFamily)
-    (family : List Bool → List Bool → List Bool) (n : ℕ) :
+    (family : List Bool → List Bool → List Bool) (n : ℕ) {setup : ℕ → PMF F.Desc} :
     Environment (kdfDDHProbFamily (PointPermute.scheme family) F (zeroKDF n F)
-      (fun _ => andGateParams family)) {1} where
-  choose _ _ :=
+      (fun _ => andGateParams family)) setup {1} where
+  choose _ _ _ :=
     (fun b : Bool => ⟨Fin.cases (motive := fun i => Input (andGateParams family) i)
       (fun _ => b) (fun _ _ => false), [b]⟩) <$> ProbComp.uniform Bool
   guess k d st r :=
@@ -1263,12 +1411,15 @@ noncomputable def zeroKDFEnv (F : PrimeOrderGroupFamily)
     pure ((zeroKDFOut family words).headD false == st.headD false)
 
 private lemma eval_plainYaoAndChooseWord_eq_zeroKDFEnv (F : PrimeOrderGroupFamily)
-    (family : List Bool → List Bool → List Bool) (n k : ℕ) (d : F.Desc) :
+    (family : List Bool → List Bool → List Bool) (n : ℕ) {setup : ℕ → PMF F.Desc}
+    (p : SupportedDesc (kdfDDHProbFamily (PointPermute.scheme family) F (zeroKDF n F)
+      (fun _ => andGateParams family)) setup) :
     ProbComp.eval ((fun b : Bool =>
         (Fin.cases (motive := fun _ : Fin 2 => List Bool) [b] (fun _ => [false]), [b])) <$>
         ProbComp.uniform Bool) =
       ProbComp.eval (plainYaoChooseProg F (zeroKDF n F) (fun _ => andGateParams family)
-        (zeroKDFEnv F family n) (k, d)) := by
+        (zeroKDFEnv F family n (setup := setup)) p) := by
+  rcases p with ⟨⟨k, d⟩, hd⟩
   simp only [plainYaoChooseProg, zeroKDFEnv, kdfDDHProbEncoding, inputEncoding,
     ProbComp.eval_map, ProbComp.eval_uniform, PMF.map_comp]
   refine congrArg (PMF.map · (Probability.PMF.uniformOfFintype Bool)) (funext fun b => ?_)
@@ -1281,10 +1432,10 @@ private lemma eval_plainYaoAndChooseWord_eq_zeroKDFEnv (F : PrimeOrderGroupFamil
       List.ofFn_succ, List.ofFn_zero]
 
 private lemma guess_zeroKDFEnv_eq_word (F : PrimeOrderGroupFamily)
-    (family : List Bool → List Bool → List Bool) (n : ℕ)
+    (family : List Bool → List Bool → List Bool) (n : ℕ) {setup : ℕ → PMF F.Desc}
     (x : GuessInput (kdfDDHProbFamily (PointPermute.scheme family) F (zeroKDF n F)
       (fun _ => andGateParams family)) {1}) :
-    (zeroKDFEnv F family n).guess x.secParam x.desc x.state (x.views, x.outputs) =
+    (zeroKDFEnv F family n (setup := setup)).guess x.secParam x.desc x.state (x.views, x.outputs) =
       pure (zeroKDFGuessWord family F
         (guessInputTuple F (zeroKDF n F) (fun _ => andGateParams family) x)) := by
   have hview :
@@ -1302,20 +1453,19 @@ theorem isPPT_zeroKDFEnv (F : PrimeOrderGroupFamily)
     {family : List Bool → List Bool → List Bool}
     (hf : ComputableInPolyTime (fun p : List Bool × List Bool => family p.1 p.2)
       (encProd encBits encBits) encBits)
-    (n : ℕ) :
-    (zeroKDFEnv F family n).IsPPT
+    (n : ℕ) {setup : ℕ → PMF F.Desc} :
+    (zeroKDFEnv F family n (setup := setup)).IsPPT
       (kdfDDHProbEncoding (PointPermute.scheme family) F (zeroKDF n F)
         (fun _ => andGateParams family)) := by
   have hchoose : IsPPTOn
-      (encProd encUnary (kdfDDHProbEncoding (PointPermute.scheme family) F (zeroKDF n F)
-        (fun _ => andGateParams family)).desc)
+      (encSupportedDesc (kdfDDHProbEncoding (PointPermute.scheme family) F (zeroKDF n F)
+        (fun _ => andGateParams family)) setup)
       (encProd (encDPi (kdfDDHProbEncoding (PointPermute.scheme family) F (zeroKDF n F)
         (fun _ => andGateParams family)).input.enc) encBits)
       (plainYaoChooseProg F (zeroKDF n F) (fun _ => andGateParams family)
-        (zeroKDFEnv F family n)) := by
-    dsimp only [kdfDDHProbEncoding, inputEncoding]
-    exact (plainYao_andChooseWord_isPPT F).congr fun ⟨k, d⟩ =>
-      eval_plainYaoAndChooseWord_eq_zeroKDFEnv F family n k d
+        (zeroKDFEnv F family n (setup := setup))) := by
+    exact (isPPTOn_encSupportedDesc_of_total (plainYao_andChooseWord_isPPT F)).congr fun p =>
+      eval_plainYaoAndChooseWord_eq_zeroKDFEnv F family n p
   refine ⟨hchoose, ?_⟩
   have hword := (computableInPolyTime_zeroKDFGuessWord F hf).isPPTOn.preprocess
     (ComputableInPolyTime.id'.of_enc_eq fun x => by
@@ -1323,7 +1473,8 @@ theorem isPPT_zeroKDFEnv (F : PrimeOrderGroupFamily)
         (kdfDDHProbEncoding (PointPermute.scheme family) F (zeroKDF n F)
           (fun _ => andGateParams family)) x = _
       rfl)
-  exact hword.congr fun x => congrArg ProbComp.eval (guess_zeroKDFEnv_eq_word F family n x).symm
+  exact hword.congr fun x =>
+    congrArg ProbComp.eval (guess_zeroKDFEnv_eq_word F family n (setup := setup) x).symm
 
 /-- In the real game of `kdfDDHProbFamily` with `zeroKDF n F` at positive security parameter `n`,
 `zeroKDFEnv F family n` always recovers the garbler's hidden bit (`PMF.pure true`). -/
@@ -1335,7 +1486,8 @@ theorem realGame_zeroKDFEnv_eq_pure_true (F : PrimeOrderGroupFamily)
       (fun _ _ => noOracleWorld) setup {1} (zeroKDFEnv F family n) n = PMF.pure true := by
   simp only [ProtocolFamily.realGame, zeroKDFEnv, ProbComp.eval_pure, ProbComp.eval_uniform,
     pmf_norm]
-  refine (Probability.PMF.bind_congr_on_support _ _ _ fun d _ => ?_).trans (PMF.bind_const _ _)
+  refine (Probability.PMF.bind_congr_on_support _ _ _ fun d hd => ?_).trans (PMF.bind_const _ _)
+  simp only [hd, ↓reduceDIte]
   refine (Probability.PMF.bind_congr_on_support _ _ _ fun b _ => ?_).trans (PMF.bind_const _ _)
   refine (Probability.PMF.bind_congr_on_support _ _ _ fun r hr => ?_).trans (PMF.bind_const _ _)
   have hs := realGame_support_zeroKDFEnv F family hn b d hr
@@ -1384,7 +1536,8 @@ theorem idealGame_zeroKDFEnv_eq_uniformBool (F : PrimeOrderGroupFamily)
   simp only [ProtocolFamily.idealGame, eval_idealJoint, functionality,
     Functionality.ofDeterministic, zeroKDFEnv, ProbComp.eval_pure, ProbComp.eval_uniform,
     pmf_norm, List.headD_cons]
-  refine (Probability.PMF.bind_congr_on_support _ _ _ fun d _ => ?_).trans (PMF.bind_const _ _)
+  refine (Probability.PMF.bind_congr_on_support _ _ _ fun d hd => ?_).trans (PMF.bind_const _ _)
+  simp only [hd, ↓reduceDIte]
   simp_rw [hsim d]
   have hswap := Game.uniform_bool_bind_map_beq_const
     ((ProbComp.eval (S n d (({1} : Finset (Fin 2)).restrict q0)
@@ -1402,7 +1555,7 @@ theorem not_semiHonestWithin_kdfDDHProbFamily_zeroKDF (F : PrimeOrderGroupFamily
     (family : List Bool → List Bool → List Bool) (setup : ℕ → PMF F.Desc)
     {n : ℕ} (hn : 0 < n) {Resource : Type*}
     {Within : ℕ → Resource → Environment (kdfDDHProbFamily (PointPermute.scheme family) F
-      (zeroKDF n F) (fun _ => andGateParams family)) {1} → Prop}
+      (zeroKDF n F) (fun _ => andGateParams family)) setup {1} → Prop}
     {ε : ℕ → Resource → ℝ≥0} {r : Resource}
     (hw : Within n r (zeroKDFEnv F family n)) (hlt : ε n r < 2⁻¹) :
     ¬ (kdfDDHProbFamily (PointPermute.scheme family) F (zeroKDF n F)
@@ -1449,20 +1602,9 @@ theorem not_semiHonestWithin_kdfDDHProbFamily_zeroKDF_control (F : PrimeOrderGro
     (computableInPolyTime_zeroKDFGuessWord F hf).isPPTOn
   let B : PlainYaoEnvControlProfile := ⟨b₁, ⟨t₂, s₂, c₂, d₂⟩⟩
   refine ⟨B, hb₁, fun {n} hn {ε} hlt => ?_⟩
-  have hchoose : WithinControlProfile
-      (encProd encUnary (kdfDDHProbEncoding (PointPermute.scheme family) F (zeroKDF n F)
-        (fun _ => andGateParams family)).desc)
-      (encProd (encDPi (kdfDDHProbEncoding (PointPermute.scheme family) F (zeroKDF n F)
-        (fun _ => andGateParams family)).input.enc) encBits)
-      n b₁
-      (plainYaoChooseProg F (zeroKDF n F) (fun _ => andGateParams family)
-        (zeroKDFEnv F family n)) := by
-    dsimp only [kdfDDHProbEncoding, inputEncoding]
-    exact (hw₁ n).congr fun ⟨k, d⟩ =>
-      eval_plainYaoAndChooseWord_eq_zeroKDFEnv F family n k d
   have hwithin : WithinPlainYaoEnvControl F (zeroKDF n F) (fun _ => andGateParams family)
-      n B (zeroKDFEnv F family n) := by
-    refine ⟨hchoose, ?_⟩
+      n B (zeroKDFEnv F family n (setup := setup)) := by
+    refine ⟨⟨_, fun p => eval_plainYaoAndChooseWord_eq_zeroKDFEnv F family n p, hw₁ n⟩, ?_⟩
     rcases hw₂ with ⟨k, State, hfin, machine, hk, hs, hrun⟩
     refine ⟨k, State, hfin, machine, hk, hs, fun x => ?_⟩
     dsimp only
@@ -1475,5 +1617,164 @@ theorem not_semiHonestWithin_kdfDDHProbFamily_zeroKDF_control (F : PrimeOrderGro
     ⟨hn, hlen, hwithin⟩ hlt
 
 end WeakKDFSeparation
+
+/-! ### Private boundary witnesses for `WithinPlainYaoEnvControl` -/
+
+section ResourceModelBoundaries
+
+open scoped ENNReal
+
+/-- Positive and `n`-independence witness for `WithinPlainYaoEnvControl`:
+(1) admissibility is independent of the security-parameter index `n`;
+(2) any `WithinPlainYaoEnvControl` witness forces `Z.guess` to be globally `IsPPTOn` across all
+`x : GuessInput` (all `x.secParam` and all including off-support `x.desc`);
+(3) the class is non-empty on an input-reading environment (`zeroKDFEnv`). -/
+private example (F : PrimeOrderGroupFamily) (setup : ℕ → PMF F.Desc) (n m : ℕ)
+    (B : PlainYaoEnvControlProfile)
+    (Z : Environment (kdfDDHProbFamily (PointPermute.scheme (fun _ _ => [])) F (zeroKDF n F)
+      (fun _ => andGateParams (fun _ _ => []))) setup {1}) :
+    let family : List Bool → List Bool → List Bool := fun _ _ => []
+    let c := fun _ : ℕ => andGateParams family
+    let E := kdfDDHProbEncoding (PointPermute.scheme family) F (zeroKDF n F) c
+    (WithinPlainYaoEnvControl F (zeroKDF n F) c n B Z ↔
+      WithinPlainYaoEnvControl F (zeroKDF n F) c m B Z) ∧
+    (WithinPlainYaoEnvControl F (zeroKDF n F) c n B Z →
+      IsPPTOn (encGuessInput (I := {1}) E) encBool
+        (fun x => Z.guess x.secParam x.desc x.state (x.views, x.outputs))) ∧
+    (∃ B' : PlainYaoEnvControlProfile, PolynomiallyBounded B'.choose.profile ∧
+      ∀ k, WithinPlainYaoEnvControl F (zeroKDF n F) c k B'
+        (zeroKDFEnv F family n (setup := setup))) :=
+  ⟨Iff.rfl,
+    fun hZ => ControlTime.isPPTOn_of_withinControlProfile
+      (ControlTime.polynomiallyBounded_gluePoly B.guess.coeff B.guess.degree) hZ.2,
+    exists_withinPlainYaoEnvControl_of_isPPT
+      (isPPT_zeroKDFEnv F (ComputableInPolyTime.const []) n)⟩
+
+/-- Stage-1 boundary witness for `WithinPlainYaoEnvControl`: even when `Z.choose` agrees on
+`(setup n).support` with a constant-time total extension and `Z.guess` is constant (`pure false`),
+exceeding `B.choose.profile` at `m = n + 1` makes `WithinPlainYaoEnvControl` fail at `n`. -/
+private example (F : PrimeOrderGroupFamily) (H : F.Desc × List Bool → List Bool)
+    (d₀ : F.Desc) (n : ℕ) (B : PlainYaoEnvControlProfile) :
+    let family : List Bool → List Bool → List Bool := fun _ _ => []
+    let c := fun _ : ℕ => andGateParams family
+    let setup : ℕ → PMF F.Desc := fun _ => PMF.pure d₀
+    let E := kdfDDHProbEncoding (PointPermute.scheme family) F H c
+    let padLen := B.choose.profile (encProd encUnary F.encDesc (n + 1, d₀)).length + 1
+    let Z : Environment (kdfDDHProbFamily (PointPermute.scheme family) F H c) setup {1} :=
+      { choose := fun m _ _ =>
+          pure ⟨Fin.cases (motive := fun i => Input (andGateParams family) i)
+              (fun _ => false) (fun _ _ => false),
+            if m = n then [] else List.replicate padLen false⟩
+        guess := fun _ _ _ _ => pure false }
+    let ext_n : ℕ × F.Desc → ProbComp (((i : Fin 2) → E.input.Rep i) × List Bool) :=
+      fun _ => pure (Fin.cases (motive := fun _ : Fin 2 => List Bool) [false] (fun _ => [false]),
+        [])
+    IsPPTOn (encProd encUnary E.desc) (encProd (encDPi E.input.enc) encBits) ext_n ∧
+      (∀ (d : F.Desc) (hd : d ∈ (setup n).support),
+        ProbComp.eval (ext_n (n, d)) = ProbComp.eval (plainYaoChooseProg F H c Z ⟨(n, d), hd⟩)) ∧
+      ¬ WithinPlainYaoEnvControl F H c n B Z := by
+  intro family c setup E padLen Z ext_n
+  refine ⟨(ComputableInPolyTime.const _).isPPTOn, fun d hd => ?_, ?_⟩
+  · simp only [ext_n, plainYaoChooseProg, Z, ↓reduceIte, ProbComp.eval_map, ProbComp.eval_pure,
+      PMF.pure_map]
+    refine congrArg PMF.pure (Prod.ext (funext fun i => ?_) rfl)
+    fin_cases i <;> rfl
+  · rintro ⟨⟨ext, hext, hctrl⟩, _⟩
+    let p : SupportedDesc (kdfDDHProbFamily (PointPermute.scheme family) F H c) setup :=
+      ⟨(n + 1, d₀), by simp only [setup, PMF.support_pure, Set.mem_singleton_iff]⟩
+    have hmem : ((fun i => E.input.rep (n + 1) d₀ i
+          (Fin.cases (motive := fun i => Input (andGateParams family) i)
+            (fun _ => false) (fun _ _ => false) i)),
+        List.replicate padLen false) ∈ (ProbComp.eval (ext (n + 1, d₀))).support := by
+      have hne : n + 1 ≠ n := by omega
+      rw [hext p]
+      simp only [p, plainYaoChooseProg, Z, hne, ↓reduceIte, ProbComp.eval_map, ProbComp.eval_pure,
+        PMF.pure_map, PMF.support_pure, Set.mem_singleton_iff]
+      rfl
+    have hcap : (encProd (encDPi E.input.enc) encBits
+        ((fun i => E.input.rep (n + 1) d₀ i
+            (Fin.cases (motive := fun i => Input (andGateParams family) i)
+              (fun _ => false) (fun _ _ => false) i)),
+          List.replicate padLen false)).length ≤
+        B.choose.profile (encProd encUnary F.encDesc (n + 1, d₀)).length :=
+      hctrl.length_le (n + 1, d₀) hmem
+    have hlen : padLen ≤ (encProd (encDPi E.input.enc) encBits
+        ((fun i => E.input.rep (n + 1) d₀ i
+            (Fin.cases (motive := fun i => Input (andGateParams family) i)
+              (fun _ => false) (fun _ _ => false) i)),
+          List.replicate padLen false)).length := by
+      simp only [encProd_apply, List.length_append, encBits_apply, List.length_replicate]
+      omega
+    omega
+
+/-- Stage-2 boundary witness for `WithinPlainYaoEnvControl`: even when `Z.choose` is constant
+everywhere and `Z.guess` is constant (`pure false`) either at the active security parameter
+`x.secParam = n` or across `(setup m).support` for all `m : ℕ`, non-PTM behavior of `Z.guess` at
+`x.secParam = n + 1` or at an off-support descriptor `d₁ = (d₀, [true])` in `F.withKey` makes
+`WithinPlainYaoEnvControl` fail at `n` for every `B : PlainYaoEnvControlProfile`. -/
+private example (F : PrimeOrderGroupFamily) (H : F.Desc × List Bool → List Bool)
+    (H' : F.withKey.Desc × List Bool → List Bool) (d₀ : F.Desc) (n : ℕ) :
+    let family : List Bool → List Bool → List Bool := fun _ _ => []
+    let c := fun _ : ℕ => andGateParams family
+    let allFalse : (i : Fin 2) → Input (andGateParams family) i :=
+      Fin.cases (motive := fun i => Input (andGateParams family) i)
+        (fun _ => false) (fun _ _ => false)
+    let Z_sec : Environment (kdfDDHProbFamily (PointPermute.scheme family) F H c)
+        (fun _ => PMF.pure d₀) {1} :=
+      { choose := fun _ _ _ => pure ⟨allFalse, []⟩
+        guess := fun m _ _ _ =>
+          if m = n then pure false else (fun z : ZMod 3 => z == 0) <$> ProbComp.uniform (ZMod 3) }
+    let dK₀ : F.withKey.Desc := (d₀, [])
+    let Z_off : Environment (kdfDDHProbFamily (PointPermute.scheme family) F.withKey H' c)
+        (fun _ => PMF.pure dK₀) {1} :=
+      { choose := fun _ _ _ => pure ⟨allFalse, []⟩
+        guess := fun _ d' _ _ =>
+          open scoped Classical in
+          if d' = dK₀ then pure false
+          else (fun z : ZMod 3 => z == 0) <$> ProbComp.uniform (ZMod 3) }
+    (∀ d st r, Z_sec.guess n d st r = pure false) ∧
+      (∀ B, ¬ WithinPlainYaoEnvControl F H c n B Z_sec) ∧
+      (∀ m d' (_ : d' ∈ (PMF.pure dK₀).support) st r, Z_off.guess m d' st r = pure false) ∧
+      (∀ B, ¬ WithinPlainYaoEnvControl F.withKey H' c n B Z_off) := by
+  intro family c allFalse Z_sec dK₀ Z_off
+  have hmod3 : ((ProbComp.eval ((fun z : ZMod 3 => z == 0) <$> ProbComp.uniform (ZMod 3))).map
+      encBool) [true] = (3 : ℝ≥0∞)⁻¹ := by
+    rw [ProbComp.eval_map, ProbComp.eval_uniform, PMF.map_comp, PMF.map_apply, tsum_fintype,
+      Finset.sum_eq_single (0 : ZMod 3)]
+    · simp only [Function.comp_apply, Probability.PMF.uniformOfFintype_apply, ZMod.card,
+        Nat.cast_ofNat, beq_self_eq_true, encBool_apply, ↓reduceIte]
+    · intro z _ hz
+      simp only [Function.comp_apply, beq_eq_false_iff_ne.mpr hz, encBool_apply,
+        List.cons.injEq, Bool.true_eq_false, and_true, ↓reduceIte]
+    · intro hmem
+      exact absurd (Finset.mem_univ (0 : ZMod 3)) hmem
+  refine ⟨fun _ _ _ => by simp only [Z_sec, ↓reduceIte], fun B hZ => ?_, fun m d' hd' _ _ => ?_,
+    fun B hZ => ?_⟩
+  · let r := Classical.choose
+      (((kdfDDHProbFamily (PointPermute.scheme family) F H c).protocol (n + 1) d₀).realJoint
+        noOracleWorld {1} allFalse).support_nonempty
+    let x : GuessInput (kdfDDHProbFamily (PointPermute.scheme family) F H c) {1} :=
+      ⟨n + 1, d₀, [], r.1, r.2⟩
+    rcases hZ.2 with ⟨_, _, _, machine, -, -, hrun⟩
+    have heq := congrArg (fun μ : PMF (List Bool) => μ [true]) (hrun x).1
+    simp only [x, Z_sec, show n + 1 ≠ n by omega, ↓reduceIte] at heq
+    exact machine.eval_runClosed_apply_ne_inv _ _ [true]
+      Nat.prime_three (by decide) (dvd_refl 3) (heq.symm.trans hmod3)
+  · obtain rfl : d' = dK₀ := by simpa only [PMF.support_pure, Set.mem_singleton_iff] using hd'
+    simp only [Z_off, ↓reduceIte]
+  · let dK₁ : F.withKey.Desc := (d₀, [true])
+    let r := Classical.choose
+      (((kdfDDHProbFamily (PointPermute.scheme family) F.withKey H' c).protocol n dK₁).realJoint
+        noOracleWorld {1} allFalse).support_nonempty
+    let x : GuessInput (kdfDDHProbFamily (PointPermute.scheme family) F.withKey H' c) {1} :=
+      ⟨n, dK₁, [], r.1, r.2⟩
+    have hne : dK₁ ≠ dK₀ := fun h => List.cons_ne_nil true [] (congrArg Prod.snd h)
+    rcases hZ.2 with ⟨_, _, _, machine, -, -, hrun⟩
+    have heq := congrArg (fun μ : PMF (List Bool) => μ [true]) (hrun x).1
+    simp only [x, Z_off, hne, ↓reduceIte] at heq
+    exact machine.eval_runClosed_apply_ne_inv _ _ [true]
+      Nat.prime_three (by decide) (dvd_refl 3) (heq.symm.trans hmod3)
+
+end ResourceModelBoundaries
 
 end Cslib.Crypto.Protocols.MPC.Yao

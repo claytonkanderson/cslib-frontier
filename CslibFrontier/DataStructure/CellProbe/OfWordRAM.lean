@@ -11,9 +11,7 @@ public import CslibFrontier.Init
 public import CslibFrontier.Computability.CellProbe.OfWordRAM
 public import CslibFrontier.DataStructure.CellProbe.Randomized.ObliviousSequence
 public import CslibFrontier.DataStructure.WordRAM.Randomized.ObliviousSequence
-import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.Expect
-import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.SupportTsum
 import CslibFrontier.Tactic.SuppCases

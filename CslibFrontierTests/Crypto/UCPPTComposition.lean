@@ -14,11 +14,14 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Computability.Probabilistic.Oracle.Composition
 import CslibFrontier.Computability.Probabilistic.Sampling
 import CslibFrontier.Crypto.Protocols.UC.Computational
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.MaliciousGMW2WordOfHCom2
+import CslibFrontier.Crypto.Protocols.UC.Constructions.OTCompleteness.AuthGMWFromHComMul.MaliciousGMW2WordOfHComAnd
 import CslibFrontier.Crypto.Protocols.UC.PPT.Composition
 import CslibFrontier.Crypto.Protocols.UC.PPT.Execution
+import CslibFrontier.Crypto.Protocols.UC.PPT.SteadyComposition
 import CslibFrontier.Languages.Probabilistic.BitString
 import CslibFrontier.Languages.Probabilistic.Oracle.Support
-import CslibFrontier.Tactic.PPT
+import CslibFrontier.Tactic.RealizePPT
 
 /-!
 # UC PPT composition and hybrid simulator tests
@@ -400,6 +403,16 @@ example :
    rfl,
    (StateT.run_lift _ _).trans ((bind_pure_comp _ _).trans (Functor.map_map _ _ _))⟩
 
+/- `toggleSubSim` composes with a steady adversary, before and after lifting that adversary past the
+outer network, using only the strict-PPT certificate of `toggleSubSim`. -/
+example :
+    (compSim toggleSubSim (dummyAdversary 2 _ _)).IsPPT bitNetPort bitNetPort ∧
+      SteadyAdversaryAdmissible (outerNetPort echoPartyPort unitPort bitPartyPort unitPort)
+        (outerNetPort echoPartyPort unitPort bitPartyPort unitPort)
+        (hybridSim (dummyAdversary 2 _ _)) :=
+  ⟨(steadyAdversaryAdmissible_dummy 2 bitNetPort).isPPT_compSim toggleSubSim_isPPT,
+    (steadyAdversaryAdmissible_dummy 2 bitNetPort).hybridSim echoPartyPort unitPort⟩
+
 /-- Word-interface cap-boundary check for `subNetPortMap`: truncating a composed outer reply
 before both `true` routing tags yields the default subroutine reply `.inl none`, while keeping both
 tags exposes and decodes the inner payload cleanly. -/
@@ -425,3 +438,517 @@ example :
   · rw [hfull]; exact bitNetPort.replyDecoder.decode_enc (.inl (some true))
 
 end CslibFrontierTests.Crypto.UCPPTHybridSim
+
+/-!
+## Authenticated GMW over committed AND and string oblivious transfer
+
+`authGMW2WordProtocolOfHComAnd` replaces the `fHComMulWord` calls of the two-party
+authenticated-GMW hybrid by the protocol over `fHComAndWord` and `fMulOTWord`. The tests pin its
+routed network encoding, instantiate every certificate and emulation theorem at a growing capacity,
+and check that a zero-state `RuntimeBudget` is rejected.
+-/
+
+namespace CslibFrontierTests.Crypto.UCAuthGMW2OfHComAnd
+
+open Cslib Cslib.Crypto Cslib.Crypto.Protocols.UC Cslib.Probability Turing.MultiTapeTM
+open scoped NNReal
+
+/-- Growing capacity used by the tests. -/
+def cap (κ : ℕ) : ℕ := 2 * κ + 6
+
+theorem cap_computable : ComputableInPolyTime cap encUnary encNat := by
+  unfold cap
+  realize_ppt
+
+theorem cap_polynomiallyBounded : PolynomiallyBounded cap := by
+  unfold cap
+  fun_prop
+
+/-- Dummy adversary at the routed network port of the composed protocol. -/
+abbrev dummy : ExecAdversary 2 (AuthGMWInput 2) AuthGMWOutput
+    AuthGMW2OfHComAndNetQ AuthGMW2OfHComAndNetR
+    (RoutedNetQ 2 (AuthGMWInput 2) AuthGMW2OfHComAndNetQ)
+    (RoutedNetR AuthGMWOutput AuthGMW2OfHComAndNetR) := dummyAdversary 2 _ _
+
+/-- Environment that outputs the first bit of its auxiliary input. -/
+def headEnv : Environment 2 (AuthGMWInput 2) AuthGMWOutput
+    (RoutedNetQ 2 (AuthGMWInput 2) AuthGMW2OfHComAndNetQ)
+    (RoutedNetR AuthGMWOutput AuthGMW2OfHComAndNetR) :=
+  fun _ z => pure (z.headD false)
+
+theorem headEnv_isPPT : headEnv.IsPPT (authGMWPartyPort 2) authGMW2OfHComAndRealNetPort := by
+  have hhead : ComputableInPolyTime (fun e : EnvParam => e.aux.headD false)
+      encEnvParam encBool := by
+    realize_ppt
+  exact hhead.isOraclePPTOn.congr fun _ _ _ _ => rfl
+
+/- Multiplication-layer commands, outer scheduling commands, and acknowledgements carry one routing
+tag per composition layer, and the total decoder recovers the outer command. -/
+example :
+    authGMW2OfHComAndRealNetPort.query (.inr (.inr (.inr (.outer (.initR 0))))) =
+        [true, true, true, false, false, false, false] ∧
+      authGMW2OfHComAndRealNetPort.reply (.inr (.inr (.inr (.inl .ack)))) =
+        [true, true, true, false, true] ∧
+      authGMW2OfHComAndRealNetPort.queryDecoder.decode
+        (authGMW2OfHComAndRealNetPort.query (.inr (.inl .abort))) = .inr (.inl .abort) :=
+  ⟨by decide +kernel, by decide +kernel, rfl⟩
+
+/- Total round trip of the composed real-network port, including subroutine session queries. -/
+example (q : RoutedNetQ 2 (AuthGMWInput 2) AuthGMW2OfHComAndNetQ) :
+    authGMW2OfHComAndRealNetPort.queryDecoder.decode (authGMW2OfHComAndRealNetPort.query q) = q :=
+  authGMW2OfHComAndRealNetPort.queryDecoder.decode_enc q
+
+/- Protocol, dummy simulator, and simulator against the dummy adversary are strict PPT. -/
+example :
+    (authGMW2WordProtocolOfHComAnd cap).IsPPT
+        (authGMWPartyPort 2) authGMW2OfHComAndCompNetPort ∧
+      (authGMW2WordSimOfHComAnd cap).IsPPT
+        (authGMWIdealNetPort 2) authGMW2OfHComAndRealNetPort ∧
+      (compSim (authGMW2WordSimOfHComAnd cap) dummy).IsPPT
+        (authGMWIdealNetPort 2) authGMW2OfHComAndRealNetPort :=
+  ⟨authGMW2WordProtocolOfHComAnd_isPPT cap_computable,
+    authGMW2WordSimOfHComAnd_isPPT cap_computable,
+    isPPT_compSim_authGMW2WordSimOfHComAnd cap_computable authGMW2OfHComAndSource_eligible_dummy.2⟩
+
+/- Both asymptotic emulation theorems and the dummy-adversary closeness hold at `cap`. -/
+example {Q R : Type} (control : WordPort Q R) (C : Finset (Fin 2)) :
+    Computational.EmulatesOn (authGMWPartyPort 2) control (authGMW2OfHComAndSource control)
+        (authGMW2Target Q R) (authGMW2WordProtocolOfHComAnd cap) (fAuthGMWWord 2 cap).toProtocol ∧
+      Computational.EmulatesOn (authGMWPartyPort 2) control (authGMW2OfHComAndSource control)
+        (authGMW2Target Q R) (authGMW2WordProtocolOfHComAnd cap) (fAuthGMW 2 cap).toProtocol ∧
+      Computational.Close (exec (authGMW2WordProtocolOfHComAnd cap) dummy C headEnv)
+        (exec (fAuthGMWWord 2 cap).toProtocol (authGMW2WordSimOfHComAnd cap) C headEnv) :=
+  ⟨authGMW2OfHComAnd_emulatesOn_fAuthGMWWord_of_syncBarrier cap_computable
+      cap_polynomiallyBounded _,
+    authGMW2OfHComAnd_emulatesOn_of_syncBarrier cap_computable cap_polynomiallyBounded _,
+    (authGMW2OfHComAndDummyWitness_of_syncBarrier cap_computable cap_polynomiallyBounded).close C _
+      ⟨headEnv_isPPT, trivial⟩⟩
+
+/- Concrete emulation: a polynomial schedule of runtime budgets admits the environment together with
+a sampler of growing output length, and the simulator meets the statistical bound at each budget. -/
+example (C : Finset (Fin 2)) :
+    let port := authGMW2OfHComAndRealNetPort
+    let draw : Computational.Sampler := fun κ => pure (encUnary κ)
+    ∃ S, ∃ budget : ℕ → Computational.RuntimeBudget,
+      Computational.RuntimeBudget.IsPolynomial budget ∧
+        ∀ κ, (authGMW2OfHComAndRuntimeSource port).tester κ (budget κ) dummy C headEnv draw ∧
+          Game.advantage
+            (Computational.sampled
+              (exec (authGMW2WordProtocolOfHComAnd cap) dummy C headEnv) draw κ)
+            (Computational.sampled (exec (fAuthGMWWord 2 cap).toProtocol S C headEnv) draw κ) ≤
+              (authGMW2MulCap cap κ : ℝ≥0) * ((κ + 2 : ℕ) : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ (κ + 1) := by
+  intro port draw
+  have hdraw : IsPPTOn encUnary encBits draw :=
+    (ComputableInPolyTime.of_eq fun _ => rfl :
+      ComputableInPolyTime (fun κ => encUnary κ) encUnary encBits).isPPTOn
+  obtain ⟨budget, hpoly, _, hrun⟩ :=
+    Computational.exists_polyRuntimeSchedule headEnv_isPPT hdraw (fun _ => 0) (.const 0)
+  obtain ⟨S, w⟩ := authGMW2OfHComAnd_concreteEmulates_of_syncBarrier cap_computable port dummy
+    authGMW2OfHComAndSource_eligible_dummy
+  refine ⟨S, budget, hpoly, fun κ => ?_⟩
+  have ht : (authGMW2OfHComAndRuntimeSource port).tester κ (budget κ) dummy C headEnv draw :=
+    ⟨trivial, Nat.zero_le _, hrun κ⟩
+  exact ⟨ht, w.bound κ (budget κ) C headEnv draw ht⟩
+
+/- The error vanishes when nobody or everybody is corrupted, already at capacity `0`. -/
+example (z : List Bool) :
+    (exec (authGMW2WordProtocolOfHComAnd fun _ => 0) dummy ∅ headEnv 0 z).eval =
+        (exec (fAuthGMWWord 2 fun _ => 0).toProtocol
+          (authGMW2WordSimOfHComAnd fun _ => 0) ∅ headEnv 0 z).eval ∧
+      (exec (authGMW2WordProtocolOfHComAnd cap) dummy {0, 1} headEnv 5 z).eval =
+        (exec (fAuthGMWWord 2 cap).toProtocol
+          (authGMW2WordSimOfHComAnd cap) {0, 1} headEnv 5 z).eval :=
+  ⟨eval_exec_authGMW2WordProtocolOfHComAnd_eq _ (by decide) headEnv 0 z,
+    eval_exec_authGMW2WordProtocolOfHComAnd_eq cap (by decide) headEnv 5 z⟩
+
+/- The concrete source profile rejects a zero-state runtime budget for every environment. -/
+example {Q R : Type} (control : WordPort Q R)
+    (A : ExecAdversary 2 (AuthGMWInput 2) AuthGMWOutput
+      AuthGMW2OfHComAndNetQ AuthGMW2OfHComAndNetR Q R) (C : Finset (Fin 2))
+    (Z : Environment 2 (AuthGMWInput 2) AuthGMWOutput Q R) (draw : Computational.Sampler) :
+    ¬ (authGMW2OfHComAndRuntimeSource control).tester 0
+      ⟨⟨0, 0, 0⟩, ⟨0, 0, 0⟩, 0, 0⟩ A C Z draw :=
+  fun ⟨_, _, hrun, _⟩ => Computational.not_withinEnvControlTime_zero_states hrun
+
+/- Superpolynomial binary capacities keep the strict-PPT certificates and concrete emulation. -/
+example {Q R : Type} (control : WordPort Q R) :
+    (authGMW2WordProtocolOfHComAnd fun κ => 2 ^ κ).IsPPT
+        (authGMWPartyPort 2) authGMW2OfHComAndCompNetPort ∧
+      Computational.ConcreteEmulates (authGMW2OfHComAndRuntimeSource control)
+        (authGMW2RuntimeTarget control) (authGMW2WordProtocolOfHComAnd fun κ => 2 ^ κ)
+        (fAuthGMWWord 2 fun κ => 2 ^ κ).toProtocol (fun _ b => b)
+        (fun κ _ => (authGMW2MulCap (fun κ => 2 ^ κ) κ : ℝ≥0) * ((κ + 2 : ℕ) : ℝ≥0) *
+          (2 : ℝ≥0)⁻¹ ^ (κ + 1)) :=
+  ⟨authGMW2WordProtocolOfHComAnd_isPPT .binary_two_pow,
+    authGMW2OfHComAnd_concreteEmulates_of_syncBarrier .binary_two_pow control⟩
+
+end CslibFrontierTests.Crypto.UCAuthGMW2OfHComAnd
+
+/-!
+## Two-party malicious GMW over committed AND and string oblivious transfer
+
+`maliciousGMW2WordProtocolOfHComAnd` composes `maliciousGMWAuthHybrid` with
+`authGMW2WordProtocolOfHComAnd` to realize `fsfe (MPC.circuitFunctionality 2 wIn wOut C)` directly
+over `fHComAndWord` and `fMulOTWord`. The tests instantiate a closed concrete two-party circuit,
+verify the routed port encoding, prove `0 < err < 1` at `κ = 12`, exercise `dummyAdversary`
+eligibility, strict-PPT certificates, concrete `RuntimeBudget` and asymptotic emulation across all
+four static corruption sets, exact zero error when both parties share corruption status, and
+zero-state `RuntimeBudget` rejection.
+-/
+
+namespace CslibFrontierTests.Crypto.UCMaliciousGMW2OfHComAnd
+
+open Cslib Cslib.Circuits Cslib.Crypto Cslib.Crypto.Protocols Cslib.Crypto.Protocols.UC
+  Cslib.Probability Turing.MultiTapeTM
+open scoped NNReal
+
+/-- Closed two-party, one-bit test circuit computing `(x₀ ∧ x₁, x₀ ∨ x₁)`. -/
+def andOrCircuit : Circuit Boolean.signature (2 * 1) (2 * 1) :=
+  { size := 2
+    program :=
+      .gate
+        (.gate .empty ⟨.and, fun | 0 => .input 0 | 1 => .input 1⟩)
+        ⟨.or, fun | 0 => .input 0 | 1 => .input 1⟩
+    outputs := fun | 0 => .gate ⟨0, by decide⟩ | 1 => .gate ⟨1, by decide⟩ }
+
+/-- Dummy adversary at the routed real-network port of `maliciousGMW2WordProtocolOfHComAnd 1 1`. -/
+abbrev dummy : ExecAdversary 2 (SFEInput (BitString 1)) (SFEOutput (BitString 1))
+    MaliciousGMW2OfHComAndNetQ MaliciousGMW2OfHComAndNetR
+    (RoutedNetQ 2 (SFEInput (BitString 1)) MaliciousGMW2OfHComAndNetQ)
+    (RoutedNetR (SFEOutput (BitString 1)) MaliciousGMW2OfHComAndNetR) :=
+  dummyAdversary 2 _ _
+
+/-- Environment outputting the first bit of its auxiliary input. -/
+def headEnv : Environment 2 (SFEInput (BitString 1)) (SFEOutput (BitString 1))
+    (RoutedNetQ 2 (SFEInput (BitString 1)) MaliciousGMW2OfHComAndNetQ)
+    (RoutedNetR (SFEOutput (BitString 1)) MaliciousGMW2OfHComAndNetR) :=
+  fun _ z => pure (z.headD false)
+
+theorem headEnv_isPPT :
+    headEnv.IsPPT (sfePartyPort 2 1 1) (maliciousGMW2WordOfHComAndRealNetPort 1 1) := by
+  have hhead : ComputableInPolyTime (fun e : EnvParam => e.aux.headD false)
+      encEnvParam encBool := by
+    realize_ppt
+  exact hhead.isOraclePPTOn.congr fun _ _ _ _ => rfl
+
+/- Routed network query encoding pin and total decoder round-trip. -/
+example (q : RoutedNetQ 2 (SFEInput (BitString 1)) MaliciousGMW2OfHComAndNetQ) :
+    (maliciousGMW2WordOfHComAndRealNetPort 1 1).query
+        (.inr (.inr (.inr (.inr (.inr (.outer (.initR 0))))))) =
+        [true, true, true, true, true, false, false, false, false] ∧
+      (maliciousGMW2WordOfHComAndRealNetPort 1 1).queryDecoder.decode
+        ((maliciousGMW2WordOfHComAndRealNetPort 1 1).query q) = q :=
+  ⟨by decide +kernel,
+    (maliciousGMW2WordOfHComAndRealNetPort 1 1).queryDecoder.decode_enc q⟩
+
+/- Concrete non-vacuous error bound at `κ = 12` on `andOrCircuit` (`gmwCapVal = 14`,
+`authGMW2MulCap = 85`, `err = 85 * 14 / 8192 = 1190 / 8192 ∈ (0, 1)`). -/
+example :
+    let err : ℝ≥0 :=
+      (authGMW2MulCap (gmwCap 2 1 1 andOrCircuit) 12 : ℝ≥0) * ((12 + 2 : ℕ) : ℝ≥0) *
+        (2 : ℝ≥0)⁻¹ ^ (12 + 1)
+    0 < err ∧ err < 1 := by
+  intro err
+  have hcap : authGMW2MulCap (gmwCap 2 1 1 andOrCircuit) 12 = 85 := by
+    rw [authGMW2MulCap, gmwCap, gmwCapVal_eq, gmwOutBase_eq]
+    decide
+  have herr : err = ((1190 : ℕ) : ℝ≥0) / ((8192 : ℕ) : ℝ≥0) := by
+    dsimp only [err]
+    rw [hcap]
+    push_cast
+    rw [inv_pow, ← div_eq_mul_inv]
+    norm_num
+  rw [herr]
+  exact ⟨div_pos (Nat.cast_pos.mpr (by decide)) (Nat.cast_pos.mpr (by decide)),
+    (div_lt_one (Nat.cast_pos.mpr (by decide))).mpr (Nat.cast_lt.mpr (by decide))⟩
+
+/- Dummy-adversary eligibility, strict-PPT certificates, asymptotic emulation, and closeness on
+`andOrCircuit` across all four static corruption sets. -/
+example {Q R : Type} (control : WordPort Q R) (Cset : Finset (Fin 2)) :
+    (maliciousGMW2WordOfHComAndSource 1 1
+        (maliciousGMW2WordOfHComAndRealNetPort 1 1)).Eligible
+        (maliciousGMW2WordOfHComAndRealNetPort 1 1) dummy ∧
+      (maliciousGMW2WordProtocolOfHComAnd 1 1 andOrCircuit).IsPPT
+        (sfePartyPort 2 1 1) maliciousGMW2WordOfHComAndCompNetPort ∧
+      (maliciousGMW2WordDummySimOfHComAnd 1 1 andOrCircuit).IsPPT
+        (gmwAuthIdealNetPort 2 1 1) (maliciousGMW2WordOfHComAndRealNetPort 1 1) ∧
+      (compSim (maliciousGMW2WordDummySimOfHComAnd 1 1 andOrCircuit) dummy).IsPPT
+        (gmwAuthIdealNetPort 2 1 1) (maliciousGMW2WordOfHComAndRealNetPort 1 1) ∧
+      Computational.EmulatesOn (sfePartyPort 2 1 1) control
+        (maliciousGMW2WordOfHComAndSource 1 1 control) (maliciousGMWAuthTarget 2 1 1 Q R)
+        (maliciousGMW2WordProtocolOfHComAnd 1 1 andOrCircuit)
+        (fsfe (MPC.circuitFunctionality 2 1 1 andOrCircuit)).toProtocol ∧
+      Computational.Close
+        (exec (maliciousGMW2WordProtocolOfHComAnd 1 1 andOrCircuit) dummy Cset headEnv)
+        (exec (fsfe (MPC.circuitFunctionality 2 1 1 andOrCircuit)).toProtocol
+          (maliciousGMW2WordDummySimOfHComAnd 1 1 andOrCircuit) Cset headEnv) :=
+  ⟨maliciousGMW2WordOfHComAndSource_eligible_dummy 1 1,
+    maliciousGMW2WordProtocolOfHComAnd_isPPT_of_fixedFinite 1 1 andOrCircuit,
+    maliciousGMW2WordDummySimOfHComAnd_isPPT_of_fixedFinite 1 1 andOrCircuit,
+    isPPT_compSim_maliciousGMW2WordSimOfHComAnd_of_fixedFinite 1 1 andOrCircuit
+      (maliciousGMW2WordOfHComAndSource_eligible_dummy 1 1).2,
+    maliciousGMW2WordOfHComAnd_emulatesOn_of_syncBarrier andOrCircuit control,
+    (maliciousGMW2WordOfHComAndDummyWitness_of_syncBarrier andOrCircuit).close Cset headEnv
+      ⟨headEnv_isPPT, trivial⟩⟩
+
+/- Concrete `RuntimeBudget` emulation along a polynomial schedule with growing sampler output. -/
+example (Cset : Finset (Fin 2)) :
+    let port := maliciousGMW2WordOfHComAndRealNetPort 1 1
+    let draw : Computational.Sampler := fun κ => pure (encUnary κ)
+    ∃ S, ∃ budget : ℕ → Computational.RuntimeBudget,
+      Computational.RuntimeBudget.IsPolynomial budget ∧
+        ∀ κ, (maliciousGMW2WordOfHComAndRuntimeSource 1 1 port).tester κ (budget κ)
+            dummy Cset headEnv draw ∧
+          Game.advantage
+            (Computational.sampled
+              (exec (maliciousGMW2WordProtocolOfHComAnd 1 1 andOrCircuit) dummy Cset headEnv)
+              draw κ)
+            (Computational.sampled
+              (exec (fsfe (MPC.circuitFunctionality 2 1 1 andOrCircuit)).toProtocol S
+                Cset headEnv) draw κ) ≤
+            (authGMW2MulCap (gmwCap 2 1 1 andOrCircuit) κ : ℝ≥0) * ((κ + 2 : ℕ) : ℝ≥0) *
+              (2 : ℝ≥0)⁻¹ ^ (κ + 1) := by
+  intro port draw
+  have hdraw : IsPPTOn encUnary encBits draw :=
+    (ComputableInPolyTime.of_eq fun _ => rfl :
+      ComputableInPolyTime (fun κ => encUnary κ) encUnary encBits).isPPTOn
+  obtain ⟨budget, hpoly, _, hrun⟩ :=
+    Computational.exists_polyRuntimeSchedule headEnv_isPPT hdraw (fun _ => 0) (.const 0)
+  obtain ⟨S, w⟩ := maliciousGMW2WordOfHComAnd_concreteEmulates_of_syncBarrier andOrCircuit port
+    dummy (maliciousGMW2WordOfHComAndSource_eligible_dummy 1 1)
+  refine ⟨S, budget, hpoly, fun κ => ?_⟩
+  have ht : (maliciousGMW2WordOfHComAndRuntimeSource 1 1 port).tester κ (budget κ) dummy Cset
+      headEnv draw :=
+    ⟨trivial, Nat.zero_le _, hrun κ⟩
+  exact ⟨ht, w.bound κ (budget κ) Cset headEnv draw ht⟩
+
+/- Exact zero error when both parties are honest or both are corrupted. -/
+example (z : List Bool) :
+    (exec (maliciousGMW2WordProtocolOfHComAnd 1 1 andOrCircuit) dummy ∅ headEnv 0 z).eval =
+        (exec (fsfe (MPC.circuitFunctionality 2 1 1 andOrCircuit)).toProtocol
+          (maliciousGMW2WordDummySimOfHComAnd 1 1 andOrCircuit) ∅ headEnv 0 z).eval ∧
+      (exec (maliciousGMW2WordProtocolOfHComAnd 1 1 andOrCircuit) dummy {0, 1} headEnv 12
+          z).eval =
+        (exec (fsfe (MPC.circuitFunctionality 2 1 1 andOrCircuit)).toProtocol
+          (maliciousGMW2WordDummySimOfHComAnd 1 1 andOrCircuit) {0, 1} headEnv 12 z).eval :=
+  ⟨eval_exec_maliciousGMW2WordProtocolOfHComAnd_eq 1 1 andOrCircuit (by decide) headEnv 0 z,
+    eval_exec_maliciousGMW2WordProtocolOfHComAnd_eq 1 1 andOrCircuit (by decide) headEnv 12 z⟩
+
+/- Zero-state `RuntimeBudget` rejection across all adversaries, environments, and samplers. -/
+example {Q R : Type} (control : WordPort Q R)
+    (A : ExecAdversary 2 (SFEInput (BitString 1)) (SFEOutput (BitString 1))
+      MaliciousGMW2OfHComAndNetQ MaliciousGMW2OfHComAndNetR Q R)
+    (Cset : Finset (Fin 2))
+    (Z : Environment 2 (SFEInput (BitString 1)) (SFEOutput (BitString 1)) Q R)
+    (draw : Computational.Sampler) :
+    ¬ (maliciousGMW2WordOfHComAndRuntimeSource 1 1 control).tester 0
+      ⟨⟨0, 0, 0⟩, ⟨0, 0, 0⟩, 0, 0⟩ A Cset Z draw :=
+  fun ⟨_, _, hrun, _⟩ => Computational.not_withinEnvControlTime_zero_states hrun
+
+end CslibFrontierTests.Crypto.UCMaliciousGMW2OfHComAnd
+
+/-!
+## Two-party malicious GMW over homomorphic commitments and string oblivious transfer
+
+`maliciousGMW2WordProtocolOfHCom2` composes `maliciousGMWAuthHybrid` with
+`authGMW2WordProtocolOfHCom2` to emulate `fsfe (MPC.circuitFunctionality 2 wIn wOut C)` directly
+over `fHCom2Word` and `fMulOTWord`. The tests reuse `andOrCircuit` to verify routed network port
+round-trips across both `fHCom2Word` and `fMulOTWord` layers, prove concrete `0 < err < 1` and
+strict tightening at equal corruption status (`∅` and `{0, 1}`) at `κ = 20`, check
+`Negligible`, dummy-adversary eligibility, fixed-instance strict-PPT certificates, concrete
+`RuntimeBudget` and asymptotic emulation across all four static corruption sets, and zero-state
+`RuntimeBudget` rejection.
+-/
+
+namespace CslibFrontierTests.Crypto.UCMaliciousGMW2OfHCom2
+
+open Cslib Cslib.Circuits Cslib.Crypto Cslib.Crypto.Protocols Cslib.Crypto.Protocols.UC
+  Cslib.Probability Turing.MultiTapeTM
+open scoped NNReal
+
+/-- Closed two-party, one-bit test circuit reused from `UCMaliciousGMW2OfHComAnd`. -/
+abbrev andOrCircuit : Circuit Boolean.signature (2 * 1) (2 * 1) :=
+  UCMaliciousGMW2OfHComAnd.andOrCircuit
+
+/-- Dummy adversary at the routed real-network port of `maliciousGMW2WordProtocolOfHCom2 1 1`. -/
+abbrev dummy : ExecAdversary 2 (SFEInput (BitString 1)) (SFEOutput (BitString 1))
+    MaliciousGMW2OfHCom2NetQ MaliciousGMW2OfHCom2NetR
+    (RoutedNetQ 2 (SFEInput (BitString 1)) MaliciousGMW2OfHCom2NetQ)
+    (RoutedNetR (SFEOutput (BitString 1)) MaliciousGMW2OfHCom2NetR) :=
+  dummyAdversary 2 _ _
+
+/-- Environment outputting the first bit of its auxiliary input. -/
+def headEnv : Environment 2 (SFEInput (BitString 1)) (SFEOutput (BitString 1))
+    (RoutedNetQ 2 (SFEInput (BitString 1)) MaliciousGMW2OfHCom2NetQ)
+    (RoutedNetR (SFEOutput (BitString 1)) MaliciousGMW2OfHCom2NetR) :=
+  fun _ z => pure (z.headD false)
+
+theorem headEnv_isPPT :
+    headEnv.IsPPT (sfePartyPort 2 1 1) (maliciousGMW2WordOfHCom2RealNetPort 1 1) := by
+  have hhead : ComputableInPolyTime (fun e : EnvParam => e.aux.headD false)
+      encEnvParam encBool := by
+    realize_ppt
+  exact hhead.isOraclePPTOn.congr fun _ _ _ _ => rfl
+
+/- Routed network port round-trips on outer scheduling, `fHCom2Word` (session `0`), and `fMulOTWord`
+(session `1`) queries, plus total decoder round-trip. -/
+example (q : RoutedNetQ 2 (SFEInput (BitString 1)) MaliciousGMW2OfHCom2NetQ) :
+    let port := maliciousGMW2WordOfHCom2RealNetPort 1 1
+    let qHCom2 : RoutedNetQ 2 (SFEInput (BitString 1)) MaliciousGMW2OfHCom2NetQ :=
+      .inr (.inr (.inr (.inr (.inr (.sub 0 (.inr (.inr (.inl (0, .commit 2 true)))))))))
+    let qOT : RoutedNetQ 2 (SFEInput (BitString 1)) MaliciousGMW2OfHCom2NetQ :=
+      .inr (.inr (.inr (.inr (.inr (.sub 1 (.inr (⟨⟨⟨0, 0, 0, 0⟩, 0, 0⟩, .query⟩ :
+        SubSessionBackdoor MulOTSID OTBackdoor)))))))
+    port.queryDecoder.decode (port.query qHCom2) = qHCom2 ∧
+      port.queryDecoder.decode (port.query qOT) = qOT ∧
+      port.queryDecoder.decode (port.query q) = q :=
+  ⟨Decoder.decode_enc _ _, Decoder.decode_enc _ _, Decoder.decode_enc _ _⟩
+
+/- Concrete non-vacuous error bound at `κ = 20` on `andOrCircuit` (`0 < err < 1`, strictly
+tightened when `0 ∈ Cset ↔ 1 ∈ Cset`), `Negligible`, and pointwise advantage bounds across
+corruption sets. -/
+example {Q R : Type}
+    (A : ExecAdversary 2 (SFEInput (BitString 1)) (SFEOutput (BitString 1))
+      MaliciousGMW2OfHCom2NetQ MaliciousGMW2OfHCom2NetR Q R)
+    (Z : Environment 2 (SFEInput (BitString 1)) (SFEOutput (BitString 1)) Q R)
+    (z : List Bool) :
+    let err := hComMulOfHCom2Err (authGMW2MulCap (gmwCap 2 1 1 andOrCircuit)) 20
+    let andErr :=
+      (mulExtCap (authGMW2MulCap (gmwCap 2 1 1 andOrCircuit)) 20 : ℝ≥0) * (2 : ℝ≥0)⁻¹ ^ 20
+    (0 < andErr ∧ andErr < err ∧ err < 1) ∧
+      Negligible (hComMulOfHCom2Err (authGMW2MulCap (gmwCap 2 1 1 andOrCircuit))) ∧
+      advantage (maliciousGMW2WordProtocolOfHCom2 1 1 andOrCircuit)
+        (fsfe (MPC.circuitFunctionality 2 1 1 andOrCircuit)).toProtocol
+        dummy (maliciousGMW2WordDummySimOfHCom2 1 1 andOrCircuit) ∅ headEnv 20 z ≤ andErr ∧
+      advantage (maliciousGMW2WordProtocolOfHCom2 1 1 andOrCircuit)
+        (fsfe (MPC.circuitFunctionality 2 1 1 andOrCircuit)).toProtocol
+        dummy (maliciousGMW2WordDummySimOfHCom2 1 1 andOrCircuit) {0, 1} headEnv 20 z ≤ andErr ∧
+      advantage (maliciousGMW2WordProtocolOfHCom2 1 1 andOrCircuit)
+        (fsfe (MPC.circuitFunctionality 2 1 1 andOrCircuit)).toProtocol
+        A (compSim (maliciousGMW2WordDummySimOfHCom2 1 1 andOrCircuit) A) {0} Z 20 z < 1 ∧
+      advantage (maliciousGMW2WordProtocolOfHCom2 1 1 andOrCircuit)
+        (fsfe (MPC.circuitFunctionality 2 1 1 andOrCircuit)).toProtocol
+        A (compSim (maliciousGMW2WordDummySimOfHCom2 1 1 andOrCircuit) A) {1} Z 20 z < 1 := by
+  intro err andErr
+  have hcap : authGMW2MulCap (gmwCap 2 1 1 andOrCircuit) 20 = 85 := by
+    rw [authGMW2MulCap, gmwCap, gmwCapVal_eq, gmwOutBase_eq]
+    decide
+  have herr : 0 < andErr ∧ andErr < err ∧ err < 1 := by
+    norm_num [err, andErr, hComMulOfHCom2Err, mulExtCap, mulSlotStride, mulCheckReps, mulOTLen,
+      hcap]
+  refine ⟨herr, negligible_maliciousGMW2WordOfHCom2Err 1 1 andOrCircuit,
+    advantage_maliciousGMW2WordOfHCom2_dummy_le_of_iff 1 1 andOrCircuit (by decide) headEnv 20 z,
+    advantage_maliciousGMW2WordOfHCom2_dummy_le_of_iff 1 1 andOrCircuit (by decide) headEnv 20 z,
+    (advantage_maliciousGMW2WordOfHCom2_compSim_le 1 1 andOrCircuit A {0} Z 20 z).trans_lt
+      herr.2.2,
+    (advantage_maliciousGMW2WordOfHCom2_compSim_le 1 1 andOrCircuit A {1} Z 20 z).trans_lt
+      herr.2.2⟩
+
+/- Dummy-adversary eligibility, strict-PPT certificates, asymptotic emulation, and closeness on
+`andOrCircuit` across all four static corruption sets. -/
+example {Q R : Type} (control : WordPort Q R) (Cset : Finset (Fin 2)) :
+    (maliciousGMW2WordOfHCom2Source 1 1
+        (maliciousGMW2WordOfHCom2RealNetPort 1 1)).Eligible
+        (maliciousGMW2WordOfHCom2RealNetPort 1 1) dummy ∧
+      (maliciousGMW2WordProtocolOfHCom2 1 1 andOrCircuit).IsPPT
+        (sfePartyPort 2 1 1) maliciousGMW2WordOfHCom2CompNetPort ∧
+      (fsfe (MPC.circuitFunctionality 2 1 1 andOrCircuit)).IsPPT
+        (sfePartyPort 2 1 1) (sfeBackPort 2) ∧
+      (maliciousGMW2WordDummySimOfHCom2 1 1 andOrCircuit).IsPPT
+        (gmwAuthIdealNetPort 2 1 1) (maliciousGMW2WordOfHCom2RealNetPort 1 1) ∧
+      (compSim (maliciousGMW2WordDummySimOfHCom2 1 1 andOrCircuit) dummy).IsPPT
+        (gmwAuthIdealNetPort 2 1 1) (maliciousGMW2WordOfHCom2RealNetPort 1 1) ∧
+      Computational.EmulatesOn (sfePartyPort 2 1 1) control
+        (maliciousGMW2WordOfHCom2Source 1 1 control) (maliciousGMWAuthTarget 2 1 1 Q R)
+        (maliciousGMW2WordProtocolOfHCom2 1 1 andOrCircuit)
+        (fsfe (MPC.circuitFunctionality 2 1 1 andOrCircuit)).toProtocol ∧
+      Computational.Close
+        (exec (maliciousGMW2WordProtocolOfHCom2 1 1 andOrCircuit) dummy Cset headEnv)
+        (exec (fsfe (MPC.circuitFunctionality 2 1 1 andOrCircuit)).toProtocol
+          (maliciousGMW2WordDummySimOfHCom2 1 1 andOrCircuit) Cset headEnv) ∧
+      Computational.Close
+        (exec (maliciousGMW2WordProtocolOfHCom2 1 1 andOrCircuit) dummy Cset headEnv)
+        (exec (fsfe (MPC.circuitFunctionality 2 1 1 andOrCircuit)).toProtocol
+          (compSim (maliciousGMW2WordDummySimOfHCom2 1 1 andOrCircuit) dummy) Cset headEnv) :=
+  let hD := maliciousGMW2WordOfHCom2Source_eligible_dummy 1 1
+  ⟨hD,
+    maliciousGMW2WordProtocolOfHCom2_isPPT_of_fixedFinite 1 1 andOrCircuit,
+    fsfe_circuitFunctionality_isPPT_of_fixedFinite 2 1 1 andOrCircuit,
+    maliciousGMW2WordDummySimOfHCom2_isPPT_of_fixedFinite 1 1 andOrCircuit,
+    isPPT_compSim_maliciousGMW2WordSimOfHCom2_of_fixedFinite 1 1 andOrCircuit hD.2,
+    maliciousGMW2WordOfHCom2_emulatesOn_of_syncBarrier andOrCircuit control,
+    (maliciousGMW2WordOfHCom2DummyWitness_of_syncBarrier andOrCircuit).close Cset headEnv
+      ⟨headEnv_isPPT, trivial⟩,
+    (maliciousGMW2WordOfHCom2Witness_of_syncBarrier andOrCircuit _ hD).close Cset headEnv
+      ⟨headEnv_isPPT, trivial⟩⟩
+
+/- Concrete `RuntimeBudget` emulation along a polynomial schedule with growing sampler for both
+`maliciousGMW2WordOfHCom2DummyConcreteWitness_of_syncBarrier` and
+`maliciousGMW2WordOfHCom2_concreteEmulates_of_syncBarrier`, with advantage strictly below `1` at
+`κ = 20`. -/
+example (Cset : Finset (Fin 2)) :
+    let port := maliciousGMW2WordOfHCom2RealNetPort 1 1
+    let draw : Computational.Sampler := fun κ => pure (encUnary κ)
+    ∃ S, ∃ budget : ℕ → Computational.RuntimeBudget,
+      Computational.RuntimeBudget.IsPolynomial budget ∧
+        (∀ κ, (maliciousGMW2WordOfHCom2RuntimeSource 1 1 port).tester κ (budget κ)
+            dummy Cset headEnv draw ∧
+          Game.advantage
+            (Computational.sampled
+              (exec (maliciousGMW2WordProtocolOfHCom2 1 1 andOrCircuit) dummy Cset headEnv)
+              draw κ)
+            (Computational.sampled
+              (exec (fsfe (MPC.circuitFunctionality 2 1 1 andOrCircuit)).toProtocol
+                (maliciousGMW2WordDummySimOfHCom2 1 1 andOrCircuit) Cset headEnv) draw κ) ≤
+            hComMulOfHCom2Err (authGMW2MulCap (gmwCap 2 1 1 andOrCircuit)) κ ∧
+          Game.advantage
+            (Computational.sampled
+              (exec (maliciousGMW2WordProtocolOfHCom2 1 1 andOrCircuit) dummy Cset headEnv)
+              draw κ)
+            (Computational.sampled
+              (exec (fsfe (MPC.circuitFunctionality 2 1 1 andOrCircuit)).toProtocol S
+                Cset headEnv) draw κ) ≤
+            hComMulOfHCom2Err (authGMW2MulCap (gmwCap 2 1 1 andOrCircuit)) κ) ∧
+        Game.advantage
+          (Computational.sampled
+            (exec (maliciousGMW2WordProtocolOfHCom2 1 1 andOrCircuit) dummy Cset headEnv)
+            draw 20)
+          (Computational.sampled
+            (exec (fsfe (MPC.circuitFunctionality 2 1 1 andOrCircuit)).toProtocol S
+              Cset headEnv) draw 20) < 1 := by
+  intro port draw
+  have hdraw : IsPPTOn encUnary encBits draw :=
+    (ComputableInPolyTime.of_eq fun _ => rfl :
+      ComputableInPolyTime (fun κ => encUnary κ) encUnary encBits).isPPTOn
+  obtain ⟨budget, hpoly, _, hrun⟩ :=
+    Computational.exists_polyRuntimeSchedule headEnv_isPPT hdraw (fun _ => 0) (.const 0)
+  have wd := maliciousGMW2WordOfHCom2DummyConcreteWitness_of_syncBarrier andOrCircuit
+  obtain ⟨S, w⟩ := maliciousGMW2WordOfHCom2_concreteEmulates_of_syncBarrier andOrCircuit port
+    dummy (maliciousGMW2WordOfHCom2Source_eligible_dummy 1 1)
+  have hcap : authGMW2MulCap (gmwCap 2 1 1 andOrCircuit) 20 = 85 := by
+    rw [authGMW2MulCap, gmwCap, gmwCapVal_eq, gmwOutBase_eq]
+    decide
+  refine ⟨S, budget, hpoly, fun κ => ?_, ?_⟩
+  · have ht : (maliciousGMW2WordOfHCom2RuntimeSource 1 1 port).tester κ (budget κ) dummy Cset
+        headEnv draw :=
+      ⟨trivial, Nat.zero_le _, hrun κ⟩
+    exact ⟨ht, wd.bound κ (budget κ) Cset headEnv draw ht,
+      w.bound κ (budget κ) Cset headEnv draw ht⟩
+  · have ht20 : (maliciousGMW2WordOfHCom2RuntimeSource 1 1 port).tester 20 (budget 20) dummy Cset
+        headEnv draw :=
+      ⟨trivial, Nat.zero_le _, hrun 20⟩
+    refine (w.bound 20 (budget 20) Cset headEnv draw ht20).trans_lt ?_
+    norm_num [hComMulOfHCom2Err, mulExtCap, mulSlotStride, mulCheckReps, mulOTLen, hcap]
+
+/- Zero-state `RuntimeBudget` rejection across all adversaries, environments, and samplers. -/
+example {Q R : Type} (control : WordPort Q R)
+    (A : ExecAdversary 2 (SFEInput (BitString 1)) (SFEOutput (BitString 1))
+      MaliciousGMW2OfHCom2NetQ MaliciousGMW2OfHCom2NetR Q R)
+    (Cset : Finset (Fin 2))
+    (Z : Environment 2 (SFEInput (BitString 1)) (SFEOutput (BitString 1)) Q R)
+    (draw : Computational.Sampler) :
+    ¬ (maliciousGMW2WordOfHCom2RuntimeSource 1 1 control).tester 0
+      ⟨⟨0, 0, 0⟩, ⟨0, 0, 0⟩, 0, 0⟩ A Cset Z draw :=
+  fun ⟨_, _, hrun, _⟩ => Computational.not_withinEnvControlTime_zero_states hrun
+
+end CslibFrontierTests.Crypto.UCMaliciousGMW2OfHCom2

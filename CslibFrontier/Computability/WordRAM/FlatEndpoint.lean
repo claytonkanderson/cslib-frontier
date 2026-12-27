@@ -9,7 +9,8 @@ module
 
 public import CslibFrontier.Init
 public import CslibFrontier.Computability.WordRAM.Compile
-public import CslibFrontier.Computability.WordRAM.Width
+-- ExactTriangle clients use Code.readsWidth_rename through this re-export.
+public import CslibFrontier.Computability.WordRAM.Width -- shake: keep
 
 /-!
 # Flat-program endpoints and wide-width prefix envelopes

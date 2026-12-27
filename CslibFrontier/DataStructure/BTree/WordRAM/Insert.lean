@@ -11,12 +11,9 @@ public import CslibFrontier.Computability.WordRAM.Compile
 public import CslibFrontier.DataStructure.BTree.WordRAM.Rep
 import CslibFrontier.DataStructure.BTree.WordRAM.InsertLoop
 import CslibFrontier.DataStructure.BTree.WordRAM.LeafInsert
-import CslibFrontier.DataStructure.BTree.WordRAM.Loops
 import CslibFrontier.DataStructure.BTree.WordRAM.SplitRoot
 import CslibFrontier.Computability.WordRAM.FlatEndpoint
-import CslibFrontier.Computability.WordRAM.Notation
 import CslibFrontier.Computability.WordRAM.SymbolicExec.Call
-import CslibFrontier.Computability.WordRAM.SymbolicExec.Frame
 import CslibFrontier.Tactic.NatFarkas
 
 /-!

@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.LogSpace.CounterProgram.WithCallsTriple
 import CslibFrontier.Computability.Machines.Turing.MultiTape.Encodings.NatLength
+import CslibFrontier.Foundations.Data.List.Lookup
 
 /-!
 # Derived forms of counter programs with calls
@@ -39,8 +40,12 @@ rules.
   `Turing.CounterProgram.WithCalls.Triple.search`: the rules of the loops, with an invariant
   indexed by the loop counter.
 * `Turing.CounterProgram.WithCalls.Triple.assign_of_small`,
-  `Turing.CounterProgram.WithCalls.Triple.assign_seq_of_small`: assignments from an exact start
-  whose registers stay small, so that their width side conditions are bounds on the values.
+  `Turing.CounterProgram.WithCalls.Triple.assign_seq_of_small`,
+  `Turing.CounterProgram.WithCalls.Triple.prim_seq_of_small`,
+  `Turing.CounterProgram.WithCalls.Triple.load_seq_of_small`,
+  `Turing.CounterProgram.WithCalls.Triple.store_seq_of_small`: assignments, primitives, loads and
+  stores from an exact start whose registers stay small, so that their width side conditions are
+  bounds on the values.
 * `Turing.CounterProgram.WithCalls.Triple.load_seq`,
   `Turing.CounterProgram.WithCalls.Triple.prim_seq`,
   `Turing.CounterProgram.WithCalls.Triple.assign_seq`,
@@ -73,6 +78,11 @@ theorem width_le_of_le {r : List ℕ} {N W : ℕ} (h : ∀ v ∈ r, v ≤ N)
 theorem Small.write {c s : ℕ} {r : List ℕ} {i v : ℕ} (h : Small c s r) (hi : i < c)
     (hv : v < 2 ^ s) : Small c s (CounterProgram.write r i v) :=
   ⟨by rw [length_write]; exact max_le h.1 hi, forall_mem_write h.2 (Nat.two_pow_pos s) hv⟩
+
+/-- Each register of small registers is below `2 ^ s`, and so is the default `0` past them. -/
+theorem Small.getD_lt {c s : ℕ} {r : List ℕ} (h : Small c s r) (i : ℕ) : r.getD i 0 < 2 ^ s :=
+  (List.getD_mem_or r i 0).elim (h.2 _) fun h0 =>
+    (congrArg (· < 2 ^ s) h0).mpr (Nat.two_pow_pos s)
 
 /-- Small registers stay small for a larger bound. -/
 theorem Small.mono {c s s' : ℕ} {r : List ℕ} (h : Small c s r) (hs : s ≤ s') : Small c s' r :=

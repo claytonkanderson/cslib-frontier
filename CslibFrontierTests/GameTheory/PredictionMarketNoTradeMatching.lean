@@ -8,13 +8,9 @@ module
 -- upstream: local-only (tests)
 
 import CslibFrontier.GameTheory.PredictionMarket.DynamicParimutuel
-import CslibFrontier.GameTheory.PredictionMarket.LMSR
 import CslibFrontier.GameTheory.PredictionMarket.NoTrade
 import CslibFrontier.GameTheory.PredictionMarket.OrderMatching
 import CslibFrontier.GameTheory.PredictionMarket.QSR
-import Mathlib.Tactic.FinCases
-import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
 
 set_option linter.privateModule false
 
@@ -27,10 +23,14 @@ Ordinary `module` client exercising `NoTrade.lean`, `OrderMatching.lean`, and Ex
 * **Aumann's Agreement Theorem** (`aumann_agreement`, `aumann_agreement_at`) on a 4-state
   product partition model (`Ω = Fin 4`, uniform prior).
 * **Fully Revealing REE** (`isFullyRevealingPrice_of_injective`,
-  `isREE_commonValue_iff_omniscient_of_isFullyRevealing`) on `Fin 4`.
-* **Milgrom–Stokey No-Trade Theorem** (`milgrom_stokey_no_trade`) on `Fin 4`, plus sharpness
-  counterexamples for heterogeneous priors (`exists_strict_zeroSum_trade_of_ne_prior` and an
-  explicit bet) and a subsidized market maker (`∑ i, t i ω > 0`).
+  `IsREE.price_eq_of_condExp_eq`, `isREE_commonValue_iff_omniscient_of_isFullyRevealing`) on
+  `Fin 4`, plus boundary witnesses for `[Nonempty ι]` (unanimity fails on `Empty`) and state-blind
+  clearing (no non-constant sunspot REE price under state-independent valuations).
+* **Risk-neutral zero-sum Milgrom–Stokey No-Trade** (`milgrom_stokey_no_trade`) on `Fin 4`, plus
+  sharpness counterexamples for heterogeneous priors (`exists_strict_zeroSum_trade_of_ne_prior` and
+  an explicit bet), a subsidized market maker (`∑ i, t i ω > 0`), and strictly concave risk-averse
+  utility (where a zero-sum risk-sharing trade with `E[t_i] = 0` strictly improves both agents'
+  expected utility).
 * **Example 26.4** ([PennockSami2007, p. 660]): exact payoff vectors `[0.6, -0.4, -0.4, -0.4]`,
   `[-0.7, -0.7, 0.3, 0.3]`, and auctioneer surplus `[0.1, 1.1, 0.1, 0.1]`, certifying
   `HasIndivisibleMatch` and `HasDivisibleMatch`.
@@ -38,8 +38,9 @@ Ordinary `module` client exercising `NoTrade.lean`, `OrderMatching.lean`, and Ex
   excluded from witnessing `HasIndivisibleMatch` / `HasDivisibleMatch` (both standalone
   `[⟨0, 0, [], []⟩]` and appended to an unmatchable book), separation between `HasDivisibleMatch`
   and `¬ HasIndivisibleMatch`, small-support Farkas certificates
-  (`not_hasDivisibleMatch_iff_exists_small_farkas`), and client access to
-  `DivisibleOrderMatching_coNPComplete`.
+  (`not_hasDivisibleMatch_iff_exists_small_farkas`), general non-CNF/DNF `FormulaCompoundOrder`
+  matchable and non-matchable witnesses, and client access to `DivisibleOrderMatching_coNPComplete`
+  and `FormulaDivisibleOrderMatching_coNPComplete`.
 * **Exercise 26.3** ([PennockSami2007, pp. 674–675]): conditional LMSR integral identity, cost
   change, refund-on-cancellation payoff, and price invariance outside `ψ` on `Fin 3`.
 -/
@@ -198,10 +199,11 @@ example : commonKnowledgePartition twoAgentParts = ⊤ :=
   commonKnowledgePartition_twoAgentParts
 
 /-- Fully revealing REE witness on `Fin 4`: injective price `Pstar ω = ω.1` is fully revealing,
-forms an REE for `f ω = ω.1` under average clearing, and equals every agent's posterior. -/
+forms an REE for `f ω = ω.1` under state-blind average clearing, and equals every agent's posterior.
+-/
 example :
     let Pstar : Fin 4 → ℝ := fun ω => (ω.val : ℝ)
-    let clearAvg : (Fin 2 → Fin 4 → ℝ) → Fin 4 → ℝ := fun g ω => (g 0 ω + g 1 ω) / 2
+    let clearAvg : (Fin 2 → ℝ) → ℝ := fun x => (x 0 + x 1) / 2
     IsFullyRevealingPrice twoAgentParts Pstar ∧
       IsREE unif4 twoAgentParts (fun _ => Pstar) clearAvg Pstar := by
   intro Pstar clearAvg
@@ -213,7 +215,7 @@ example :
   refine ⟨hfr, ?_⟩
   rw [isREE_commonValue_iff_omniscient_of_isFullyRevealing
     (isMixedStrategy_iff.mpr ⟨unif4_nonneg, by norm_num [unif4]⟩) unif4_pos
-    (fun g ω c hc => by simp [clearAvg, hc 0, hc 1]) hfr]
+    (fun x c hc => by simp [clearAvg, hc 0, hc 1]) hfr]
   intro ω
   have hcell : infoCell (combinedPartition twoAgentParts) ω = {ω} := by
     rw [combinedPartition_twoAgentParts]
@@ -222,6 +224,52 @@ example :
     exact eq_comm
   rw [hcell, condExp_apply, eventProb_apply, Finset.sum_singleton, Finset.sum_singleton,
     mul_div_cancel_left₀ _ (unif4_pos ω).ne']
+
+/-- Boundary witness for `[Nonempty ι]` in `IsREE`: on an empty trader set `ι = Empty`, the
+unanimity axiom forces `clearPrice Empty.elim = 0` and `= 1`, so no unanimous clearing operator
+exists. -/
+example :
+    ¬ ∃ clearPrice : (Empty → ℝ) → ℝ,
+      ∀ (x : Empty → ℝ) (c : ℝ), (∀ i, x i = c) → clearPrice x = c := by
+  rintro ⟨clearPrice, hunan⟩
+  have h0 : clearPrice Empty.elim = 0 := hunan Empty.elim 0 fun i => i.elim
+  have h1 : clearPrice Empty.elim = 1 := hunan Empty.elim 1 fun i => i.elim
+  linarith
+
+/-- State-blindness / measurability witness (`IsREE.price_eq_of_condExp_eq`): when two traders hold
+state-independent (disagreeing) valuations `v 0 = 0` and `v 1 = 1` across `Ω = Fin 2`, no
+state-blind clearing operator `clearPrice : (Fin 2 → ℝ) → ℝ` can sustain a non-constant sunspot
+price `Pstar = ![0, 1]` as an `IsREE`. -/
+example (π : Fin 2 → Setoid (Fin 2)) (clearPrice : (Fin 2 → ℝ) → ℝ) :
+    ¬ IsREE (fun _ : Fin 2 => (1 / 2 : ℝ)) π ![fun _ => 0, fun _ => 1] clearPrice ![0, 1] := by
+  intro hree
+  have hpost : ∀ i : Fin 2,
+      condExp (fun _ : Fin 2 => (1 / 2 : ℝ))
+          (infoCell (infoWithPrice π ![0, 1] i) 0) (![fun _ => 0, fun _ => 1] i) =
+        condExp (fun _ : Fin 2 => (1 / 2 : ℝ))
+          (infoCell (infoWithPrice π ![0, 1] i) 1) (![fun _ => 0, fun _ => 1] i) := by
+    intro i
+    fin_cases i
+    · dsimp only [Fin.zero_eta, Matrix.cons_val_zero]
+      have hpos0 : 0 < eventProb (fun _ : Fin 2 => (1 / 2 : ℝ))
+          (infoCell (infoWithPrice π ![0, 1] 0) 0) :=
+        eventProb_pos_of_mem (fun _ => by norm_num) (mem_infoCell_self _ 0) (by norm_num)
+      have hpos1 : 0 < eventProb (fun _ : Fin 2 => (1 / 2 : ℝ))
+          (infoCell (infoWithPrice π ![0, 1] 0) 1) :=
+        eventProb_pos_of_mem (fun _ => by norm_num) (mem_infoCell_self _ 1) (by norm_num)
+      rw [condExp_eq_const (fun _ => by norm_num) hpos0 (c := 0) (fun _ _ _ => rfl),
+        condExp_eq_const (fun _ => by norm_num) hpos1 (c := 0) (fun _ _ _ => rfl)]
+    · dsimp only [Fin.mk_one, Matrix.cons_val_one, Matrix.cons_val_zero]
+      have hpos0 : 0 < eventProb (fun _ : Fin 2 => (1 / 2 : ℝ))
+          (infoCell (infoWithPrice π ![0, 1] 1) 0) :=
+        eventProb_pos_of_mem (fun _ => by norm_num) (mem_infoCell_self _ 0) (by norm_num)
+      have hpos1 : 0 < eventProb (fun _ : Fin 2 => (1 / 2 : ℝ))
+          (infoCell (infoWithPrice π ![0, 1] 1) 1) :=
+        eventProb_pos_of_mem (fun _ => by norm_num) (mem_infoCell_self _ 1) (by norm_num)
+      rw [condExp_eq_const (fun _ => by norm_num) hpos0 (c := 1) (fun _ _ _ => rfl),
+        condExp_eq_const (fun _ => by norm_num) hpos1 (c := 1) (fun _ _ _ => rfl)]
+  have h01 := hree.price_eq_of_condExp_eq hpost
+  norm_num at h01
 
 /-- Witness for the Milgrom–Stokey No-Trade Theorem (`milgrom_stokey_no_trade`): on `Fin 4` with
 common uniform prior `unif4` and partitions `twoAgentParts`, any interim individually rational
@@ -276,6 +324,28 @@ example :
     eventProb_pos_of_mem unif4_nonneg (mem_infoCell_self _ ω) (unif4_pos ω)
   rw [condExp_eq_const unif4_nonneg hpos (c := 1 / 4) (fun _ _ _ => rfl)]
   norm_num
+
+/-- Scope witness (c) separating risk-neutral `milgrom_stokey_no_trade` from strictly concave
+risk-averse utility without ex-ante Pareto-optimal endowments: under a common uniform prior on
+`Fin 2` with opposing endowments `e₀ = ![1, -1]`, `e₁ = ![-1, 1]` and strictly concave utility
+`u(x) = -x²`, the zero-sum risk-sharing trade `t₀ = ![-1, 1]`, `t₁ = ![1, -1]` has zero expected
+monetary payoff for both agents yet strictly increases both agents' expected utility from `-1` to
+`0`. -/
+example :
+    let P : Fin 2 → ℝ := fun _ => 1 / 2
+    let u : ℝ → ℝ := fun x => -(x ^ 2)
+    let e : Fin 2 → Fin 2 → ℝ := ![![1, -1], ![-1, 1]]
+    let t : Fin 2 → Fin 2 → ℝ := ![![-1, 1], ![1, -1]]
+    IsMixedStrategy P ∧
+      (∀ ω, t 0 ω + t 1 ω = 0) ∧
+      (∀ i : Fin 2, ∑ ω, P ω * t i ω = 0) ∧
+      (∀ i : Fin 2, ∑ ω, P ω * u (e i ω) < ∑ ω, P ω * u (e i ω + t i ω)) := by
+  intro P u e t
+  refine ⟨isMixedStrategy_iff.mpr ⟨fun _ => by norm_num [P],
+      by norm_num [Fin.sum_univ_two, P]⟩,
+    fun ω => by fin_cases ω <;> norm_num [t],
+    fun i => by fin_cases i <;> simp only [Fin.sum_univ_two, P, t] <;> norm_num,
+    fun i => by fin_cases i <;> simp only [Fin.sum_univ_two, P, u, e, t] <;> norm_num⟩
 
 /-! ### 2. Compound order matching: Example 26.4, boundaries, Farkas certificates, `coNPComplete` -/
 
@@ -531,6 +601,85 @@ example :
 theorem client_DivisibleOrderMatching_coNPComplete :
     coNPComplete encOrderList DivisibleOrderMatching :=
   DivisibleOrderMatching_coNPComplete
+
+/-- Positive (matchable) DNF / non-CNF `FormulaCompoundOrder` witness: buying 1 unit of
+`S_{(X₀ ∧ X₁) ∨ (X₂ ∧ X₃)}` at `2/5` and selling 1 unit of `S_{X₀ ∨ X₂}` at `3/10` admits both an
+indivisible and a divisible match (`α = (1, 1)`). -/
+example :
+    let top : Proposition ℕ := .imp .falsum .falsum
+    let o₁ : FormulaCompoundOrder :=
+      ⟨1, 2 / 5, .or (.and (.atom 0) (.atom 1)) (.and (.atom 2) (.atom 3)), top⟩
+    let o₂ : FormulaCompoundOrder := ⟨-1, 3 / 10, .or (.atom 0) (.atom 2), top⟩
+    HasFormulaIndivisibleMatch [o₁, o₂] ∧ [o₁, o₂] ∈ FormulaDivisibleOrderMatching := by
+  intro top o₁ o₂
+  have hind : HasFormulaIndivisibleMatch [o₁, o₂] := by
+    refine ⟨fun _ => 1, fun _ => Or.inr rfl, ⟨⟨0, by decide⟩, by simp [o₁]⟩, fun ω => ?_⟩
+    have hsum : formulaAuctioneerPayoff [o₁, o₂] (fun _ => 1) ω =
+        -(1 : ℝ) * formulaOrderPayoff o₁ ω + -(1 : ℝ) * formulaOrderPayoff o₂ ω := by
+      have hne : (⟨0, by simp⟩ : Fin [o₁, o₂].length) ≠ ⟨1, by simp⟩ := fun h => by
+        simpa using congrArg Fin.val h
+      have huniv : (Finset.univ : Finset (Fin [o₁, o₂].length)) =
+          {⟨0, by simp⟩, ⟨1, by simp⟩} := by
+        ext ⟨k, hk⟩
+        simp only [List.length_cons, List.length_nil] at hk
+        simp only [Finset.mem_univ, Finset.mem_insert, Finset.mem_singleton, Fin.mk.injEq,
+          true_iff]
+        omega
+      simp only [formulaAuctioneerPayoff, huniv, Finset.sum_pair hne]
+      rfl
+    rw [hsum]
+    simp only [formulaOrderPayoff, o₁, o₂, top, Proposition.eval_imp_bool,
+      Proposition.eval_falsum_bool, Proposition.eval_or_bool, Proposition.eval_and_bool,
+      Proposition.eval_atom_bool, Bool.not_false, Bool.true_or, ↓reduceIte]
+    rcases Bool.eq_false_or_eq_true (ω 0) with h0 | h0 <;>
+      rcases Bool.eq_false_or_eq_true (ω 1) with h1 | h1 <;>
+      rcases Bool.eq_false_or_eq_true (ω 2) with h2 | h2 <;>
+      rcases Bool.eq_false_or_eq_true (ω 3) with h3 | h3 <;>
+      simp only [h0, h1, h2, h3] <;> norm_num
+  exact ⟨hind, hasFormulaDivisibleMatch_of_hasFormulaIndivisibleMatch hind⟩
+
+/-- Negative (non-matchable) DNF / non-CNF `FormulaCompoundOrder` witness: two buy orders at price
+`1/4` on complementary DNF/negated-DNF events `(X₀ ∧ X₁) ∨ (¬X₀ ∧ X₂)` and its negation cannot
+match, certified by `2 ≤ 2` states `{state2 true true, state2 true false}` via
+`not_hasFormulaDivisibleMatch_iff_exists_small_farkas`. -/
+example :
+    let top : Proposition ℕ := .imp .falsum .falsum
+    let φ : Proposition ℕ :=
+      .or (.and (.atom 0) (.atom 1)) (.and (.imp (.atom 0) .falsum) (.atom 2))
+    let o₁ : FormulaCompoundOrder := ⟨1, 1 / 4, φ, top⟩
+    let o₂ : FormulaCompoundOrder := ⟨1, 1 / 4, .imp φ .falsum, top⟩
+    [o₁, o₂] ∉ FormulaDivisibleOrderMatching := by
+  classical
+  intro top φ o₁ o₂
+  change ¬ HasFormulaDivisibleMatch [o₁, o₂]
+  rw [not_hasFormulaDivisibleMatch_iff_exists_small_farkas]
+  have hne : state2 true true ≠ state2 true false := fun h => by
+    have := congrFun h 1; simp [state2] at this
+  refine ⟨{state2 true true, state2 true false}, fun _ => 1,
+    by rw [Finset.card_pair hne]; simp, fun _ _ => by norm_num, fun ⟨k, hk⟩ _ => ?_⟩
+  rw [Finset.sum_pair hne]
+  simp only [List.length_cons, List.length_nil] at hk
+  have : k = 0 ∨ k = 1 := by omega
+  rcases this with rfl | rfl
+  · change 0 < (1 : ℚ) * formulaOrderPayoff o₁ (state2 true true) +
+        (1 : ℚ) * formulaOrderPayoff o₁ (state2 true false)
+    simp only [formulaOrderPayoff, o₁, φ, top, state2, Proposition.eval_imp_bool,
+      Proposition.eval_falsum_bool, Proposition.eval_or_bool, Proposition.eval_and_bool,
+      Proposition.eval_atom_bool]
+    norm_num
+  · change 0 < (1 : ℚ) * formulaOrderPayoff o₂ (state2 true true) +
+        (1 : ℚ) * formulaOrderPayoff o₂ (state2 true false)
+    simp only [formulaOrderPayoff, o₂, φ, top, state2, Proposition.eval_imp_bool,
+      Proposition.eval_falsum_bool, Proposition.eval_or_bool, Proposition.eval_and_bool,
+      Proposition.eval_atom_bool]
+    norm_num
+
+/-- Ordinary `module` client access to general-formula Theorem 26.6(ii)
+(`FormulaDivisibleOrderMatching_coNPComplete`). -/
+example :
+    FormulaDivisibleOrderMatching ∈ coNP encFormulaOrderList ∧
+      coNPHard encFormulaOrderList FormulaDivisibleOrderMatching :=
+  ⟨FormulaDivisibleOrderMatching_coNPComplete.1, FormulaDivisibleOrderMatching_coNPComplete.2⟩
 
 /-! ### 3. Exercise 26.3: Conditional LMSR securities on `Fin 3` -/
 
