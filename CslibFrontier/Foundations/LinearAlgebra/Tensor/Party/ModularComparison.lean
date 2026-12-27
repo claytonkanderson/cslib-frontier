@@ -76,6 +76,18 @@ absolute value is at most `2 ^ h` [OpenAI2026ArithmeticTensorGeometry, §5.1]. -
 @[expose] def IsDyadicOfHeight (h : ℕ) (q : ℚ) : Prop :=
   (∃ z : ℤ, q * 2 ^ h = z) ∧ |q| ≤ 2 ^ h
 
+namespace IsDyadicOfHeight
+
+/-- Zero has every height. -/
+theorem zero (h : ℕ) : IsDyadicOfHeight h 0 :=
+  ⟨⟨0, by simp⟩, by simp⟩
+
+/-- One has every height. -/
+theorem one (h : ℕ) : IsDyadicOfHeight h 1 :=
+  ⟨⟨2 ^ h, by simp⟩, by simpa using one_le_pow₀ (one_le_two : (1 : ℚ) ≤ 2)⟩
+
+end IsDyadicOfHeight
+
 namespace PartyTensor
 
 open Finset
@@ -85,6 +97,15 @@ variable {I : Type} [Fintype I] [DecidableEq I]
 /-- Every entry of the local matrices of `f` has dyadic height at most `h`. -/
 @[expose] def LocalMap.IsDyadicOfHeight {X Y : I → Type} (h : ℕ) (f : LocalMap ℚ X Y) : Prop :=
   ∀ p y x, Cslib.IsDyadicOfHeight h (f.matrix p y x)
+
+omit [Fintype I] [DecidableEq I] in
+/-- A relabelling has height `0`. -/
+theorem LocalMap.IsDyadicOfHeight.select_one {X Y : I → Type} [∀ p, DecidableEq (X p)]
+    (g : ∀ p, Y p → X p) :
+    (LocalMap.select (fun _ _ => (1 : ℚ)) g).IsDyadicOfHeight 0 := fun p y x => by
+  simp only [LocalMap.select, Matrix.of_apply]
+  split_ifs
+  exacts [Cslib.IsDyadicOfHeight.one 0, Cslib.IsDyadicOfHeight.zero 0]
 
 /-- A *modular approximation* of `X ^ n` at accuracy rate `c` and height `h`: a restriction of
 direct copies of `Y ^ n`, by local maps with dyadic entries of height at most `h`, that differs
@@ -180,19 +201,11 @@ theorem ModularApprox.rank_le [Nonempty I] {X Y : PartyTensor ℚ I} {n c h : �
         · exact pow_nonneg (F.nonneg Y) n
         · exact F.toUpperFunctional.le_of_le_unit le_rfl
 
-private theorem isDyadicOfHeight_of_eq_zero_or_one {h : ℕ} {q : ℚ} (hq : q = 0 ∨ q = 1) :
-    Cslib.IsDyadicOfHeight h q := by
-  rcases hq with rfl | rfl
-  · exact ⟨⟨0, by simp⟩, by simp⟩
-  · exact ⟨⟨2 ^ h, by simp⟩, by simpa using one_le_pow₀ (one_le_two : (1 : ℚ) ≤ 2)⟩
-
 /-- **Reflexivity**: one copy of `X ^ n` and the identity maps approximate `X ^ n` exactly. -/
 theorem ModularLe.refl (X : PartyTensor ℚ I) : ModularLe X X := fun ε hε _ _ =>
   ⟨0, Filter.Eventually.of_forall fun n =>
     ⟨⟨1, .select (fun _ _ => 1) (fun _ x => ((0 : Fin 1), x)),
-      fun p y x => isDyadicOfHeight_of_eq_zero_or_one (by
-        simp only [LocalMap.select, Matrix.of_apply]
-        split_ifs <;> simp), fun _ => 0,
+      (zero_mul n).symm ▸ LocalMap.IsDyadicOfHeight.select_one _, fun _ => 0,
       fun x => by simp [LocalMap.eval_select, mul_entry, unit_entry]⟩,
     by simpa using Real.one_le_rpow one_le_two (by positivity)⟩⟩
 

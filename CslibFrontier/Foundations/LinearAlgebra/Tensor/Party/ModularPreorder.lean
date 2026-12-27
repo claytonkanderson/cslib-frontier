@@ -70,14 +70,6 @@ theorem mono {h h' : ℕ} {q : ℚ} (hq : IsDyadicOfHeight h q) (hh : h ≤ h') 
   exact ⟨⟨z * 2 ^ k, by rw [pow_add, ← mul_assoc, hz]; push_cast; ring⟩,
     hb.trans (pow_le_pow_right₀ one_le_two hh)⟩
 
-/-- Zero has every height. -/
-theorem zero (h : ℕ) : IsDyadicOfHeight h 0 :=
-  ⟨⟨0, by simp⟩, by simp⟩
-
-/-- One has every height. -/
-theorem one (h : ℕ) : IsDyadicOfHeight h 1 :=
-  ⟨⟨2 ^ h, by simp⟩, by simpa using one_le_pow₀ (one_le_two : (1 : ℚ) ≤ 2)⟩
-
 /-- Heights add under multiplication. -/
 theorem mul {h₁ h₂ : ℕ} {a b : ℚ} (ha : IsDyadicOfHeight h₁ a) (hb : IsDyadicOfHeight h₂ b) :
     IsDyadicOfHeight (h₁ + h₂) (a * b) := by
@@ -160,13 +152,6 @@ theorem comp [∀ p, Fintype (Y p)] {g : LocalMap ℚ Y Z} {f : LocalMap ℚ X Y
 theorem parallel {X' Y' : I → Type} {f : LocalMap ℚ X Y} {g : LocalMap ℚ X' Y'} {h₁ h₂ : ℕ}
     (hf : f.IsDyadicOfHeight h₁) (hg : g.IsDyadicOfHeight h₂) :
     (f.parallel g).IsDyadicOfHeight (h₁ + h₂) := fun p y x => (hf p y.1 x.1).mul (hg p y.2 x.2)
-
-/-- A relabelling has height `0`. -/
-theorem select_one [∀ p, DecidableEq (X p)] (g : ∀ p, Y p → X p) :
-    (LocalMap.select (fun _ _ => (1 : ℚ)) g).IsDyadicOfHeight 0 := fun p y x => by
-  simp only [LocalMap.select, Matrix.of_apply]
-  split_ifs
-  exacts [.one 0, .zero 0]
 
 end IsDyadicOfHeight
 
