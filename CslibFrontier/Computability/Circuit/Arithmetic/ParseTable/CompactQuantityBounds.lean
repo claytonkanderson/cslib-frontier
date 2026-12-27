@@ -218,25 +218,11 @@ variable {k n : ℕ} {L : Level n (2 ^ T.degrees.headD T.port) (T.inputLanes r k
   (history : VertexIteration T r k L F) (N : L.Network K) (Wd : ℕ)
   (x : Fin (T.outputBases k n) × BitString r)
 
-private theorem VertexIteration.compileQuantityList_snd_lt :
-    ∀ (qs : List (T.HaloQuantity r k n)) (prog : List CompactReg)
-      (qMap : T.HaloQuantity r k n → ℕ), (∀ q, qMap q < prog.length) →
-      ∀ q, (history.compileQuantityList e N Wd x qs prog qMap).2 q <
-        (history.compileQuantityList e N Wd x qs prog qMap).1.length
-  | [], _, _, h => h
-  | q :: qs, prog, qMap, h => by
-    have hlt := history.emitQuantity_lt e N Wd x q qMap prog
-    have hpref := history.emitQuantity_prefix e N Wd x q qMap prog
-    refine compileQuantityList_snd_lt qs _ _ fun p => ?_
-    split
-    · exact hlt
-    · exact (h p).trans_le hpref.length_le
-
 /-- **The registers of the halo program are in the program.** Every halo quantity, listed or
 not, is mapped to a register of `compileQuantities`. -/
 theorem VertexIteration.compileQuantities_snd_lt_length (q : T.HaloQuantity r k n) :
     (history.compileQuantities e N Wd x).2 q < (history.compileQuantities e N Wd x).1.length :=
-  history.compileQuantityList_snd_lt e N Wd x _ _ _ (fun _ => Nat.zero_lt_one) q
+  (history.compileQuantityList_spec e N Wd x _ _ _).2.2 (fun _ => Nat.zero_lt_one) q
 
 variable {M L' B : ℕ}
   (hN : ∀ a, .width 0 0 a ∈ history.quantities e ∅ {x} → (widthNum N a).size ≤ B)
@@ -255,10 +241,9 @@ private theorem VertexIteration.compileQuantityList_bounded :
       ∀ g ∈ (history.compileQuantityList e N Wd x qs prog qMap).1, g.Bounded M L' B
   | [], _, _, _, _, hp, _ => hp
   | q :: qs, prog, qMap, hqs, hq, hp, hlen => by
-    have hlt := history.emitQuantity_lt e N Wd x q qMap prog
-    have hpref := history.emitQuantity_prefix e N Wd x q qMap prog
+    obtain ⟨hpref, hlt, -⟩ := history.emitQuantity_spec e N Wd x q qMap prog
     have hrest : (history.emitQuantity e N Wd x q qMap prog).2.length + 3 ≤ M :=
-      (Nat.add_le_add_right (history.compileQuantityList_prefix e N Wd x qs _ _).length_le
+      (Nat.add_le_add_right (history.compileQuantityList_spec e N Wd x qs _ _).1.length_le
         3).trans hlen
     have hprog := hpref.length_le
     have hbd : ∀ g ∈ (history.emitQuantity e N Wd x q qMap prog).2, g.Bounded M L' B := by
@@ -334,8 +319,8 @@ private theorem VertexIteration.emitDepartureArcs_bounded :
   | d :: ds, p, hp, hlen => by
     rw [emitDepartureArcs_cons] at hlen ⊢
     dsimp only at hlen ⊢
-    have first := (history.emitDepartureArc_prefix e N x qMap d p).length_le
-    have valid := history.emitDepartureArc_lt e N x qMap d p
+    obtain ⟨pref, valid, -⟩ := history.emitDepartureArc_spec e N x qMap d p
+    have first := pref.length_le
     have tail := (history.emitDepartureArcs_prefix e N x qMap ds
       (history.emitDepartureArc e N x qMap d p).2).length_le
     obtain ⟨bounded, small⟩ := emitDepartureArcs_bounded ds

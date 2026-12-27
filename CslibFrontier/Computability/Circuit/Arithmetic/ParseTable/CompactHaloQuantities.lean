@@ -167,17 +167,6 @@ theorem max_le_qtyCeiling {K D : Type} [Fintype D] (T : BlockTables K D) (k W Wd
 
 /-! ### Width emissions -/
 
-/-- An emission extends the program by at most five registers and returns a register of the
-extended program. -/
-private structure WidthEmission (prog : List CompactReg) (out : ℕ × List CompactReg) : Prop where
-  isPrefix : prog <+: out.2
-  index_lt : out.1 < out.2.length
-  length_le : out.2.length ≤ prog.length + 5
-
-private theorem WidthEmission.single (prog : List CompactReg) (reg : CompactReg) :
-    WidthEmission prog (emitReg prog reg) :=
-  ⟨emitReg_prefix .., emitReg_lt .., by simp [emitReg]⟩
-
 private theorem RefreshNumbering.emitRestoredArcWidth_spec {D : Type} {n p r d₀ pad : ℕ}
     (L : Level n (2 ^ p) (p + r)) (ports : RotationMap (Fin (2 ^ p)) D)
     (hn : 2 ≤ 2 ^ p) (nl : ∀ v i, ports.neighbor v i ≠ v) (slots : Slot D pad ≃ Fin d₀)
@@ -227,7 +216,8 @@ number out of range and a stage past the last block get the constant `0`. -/
     else
       emitPosWidth rest b s a (fun q' => qMap q'.lift) prog
 
-private theorem VertexIteration.emitPosWidth_spec :
+/-- The stage-width emitter inherits the same five-register bound at every block. -/
+theorem VertexIteration.emitPosWidth_spec :
     ∀ {k n : ℕ} {L : Level n (2 ^ T.degrees.headD T.port) (T.inputLanes r k)}
       {F : Level (T.outputBases k n) (2 ^ T.degrees.headD T.port) r}
       (history : VertexIteration T r k L F)
@@ -236,8 +226,7 @@ private theorem VertexIteration.emitPosWidth_spec :
   | 0, _, _, _, .nil _, _, _, _, _, _ => WidthEmission.single ..
   | _ + 1, _, _, _, .cons _ _, 0, 0, _, _, _ => WidthEmission.single ..
   | _ + 1, _, _, _, .cons block _, 0, s + 1, a, _, _ =>
-    ⟨block.shrinking.emitStepWidth_prefix .., block.shrinking.emitStepWidth_lt ..,
-      block.shrinking.emitStepWidth_length_le ..⟩
+    block.shrinking.emitStepWidth_spec ..
   | _ + 1, _, _, _, .cons block rest, b + 1, s, a, qMap, prog => by
     change WidthEmission prog
       (if b = 0 ∧ s = 0 then _ else emitPosWidth e rest b s a _ prog)
@@ -246,31 +235,6 @@ private theorem VertexIteration.emitPosWidth_spec :
       | none => exact WidthEmission.single ..
       | some arc => exact RefreshNumbering.emitRestoredArcWidth_spec ..
     · exact emitPosWidth_spec rest ..
-
-section Emission
-
-variable {k n : ℕ} {L : Level n (2 ^ T.degrees.headD T.port) (T.inputLanes r k)}
-  {F : Level (T.outputBases k n) (2 ^ T.degrees.headD T.port) r}
-  (history : VertexIteration T r k L F) (b s a : ℕ) (qMap : T.HaloQuantity r k n → ℕ)
-  (prog : List CompactReg)
-
-/-- `emitPosWidth` only appends to the program. -/
-theorem VertexIteration.emitPosWidth_prefix :
-    prog <+: (history.emitPosWidth e b s a qMap prog).2 :=
-  (history.emitPosWidth_spec e b s a qMap prog).isPrefix
-
-/-- The register returned by `emitPosWidth` is in bounds. -/
-theorem VertexIteration.emitPosWidth_lt :
-    (history.emitPosWidth e b s a qMap prog).1 <
-      (history.emitPosWidth e b s a qMap prog).2.length :=
-  (history.emitPosWidth_spec e b s a qMap prog).index_lt
-
-/-- `emitPosWidth` appends at most five registers. -/
-theorem VertexIteration.emitPosWidth_length_le :
-    (history.emitPosWidth e b s a qMap prog).2.length ≤ prog.length + 5 :=
-  (history.emitPosWidth_spec e b s a qMap prog).length_le
-
-end Emission
 
 /-- Away from stage `(1, 0)`, a dependency of the remaining blocks, lifted, is a dependency of the
 same width one block later. -/
@@ -511,21 +475,11 @@ section Quantity
 
 variable (q : T.HaloQuantity r k n) (qMap : T.HaloQuantity r k n → ℕ) (prog : List CompactReg)
 
-private theorem VertexIteration.emitQuantity_spec :
+/-- Every halo quantity returns an allocated register within the width budget. -/
+theorem VertexIteration.emitQuantity_spec :
     WidthEmission prog (history.emitQuantity e N Wd x q qMap prog) := by
   unfold emitQuantity
   split <;> first | exact WidthEmission.single .. | exact (history.emitPosWidth_spec ..)
-
-/-- `emitQuantity` only appends to the program. -/
-theorem VertexIteration.emitQuantity_prefix :
-    prog <+: (history.emitQuantity e N Wd x q qMap prog).2 :=
-  (history.emitQuantity_spec e N Wd x q qMap prog).isPrefix
-
-/-- The register returned by `emitQuantity` is in bounds. -/
-theorem VertexIteration.emitQuantity_lt :
-    (history.emitQuantity e N Wd x q qMap prog).1 <
-      (history.emitQuantity e N Wd x q qMap prog).2.length :=
-  (history.emitQuantity_spec e N Wd x q qMap prog).index_lt
 
 end Quantity
 
@@ -547,34 +501,33 @@ emitted in their listed order after register `0`, the constant `0`, with the reg
     List CompactReg × (T.HaloQuantity r k n → ℕ) :=
   history.compileQuantityList e N Wd x (history.quantities e ∅ {x}) [.const 0] (fun _ => 0)
 
-/-- `compileQuantityList` only appends to the program. -/
-theorem VertexIteration.compileQuantityList_prefix (qs : List (T.HaloQuantity r k n))
+/-- Listing quantities preserves the old program, costs at most five registers per entry,
+and carries any in-bounds register map to another in-bounds map. -/
+theorem VertexIteration.compileQuantityList_spec (qs : List (T.HaloQuantity r k n))
     (prog : List CompactReg) (qMap : T.HaloQuantity r k n → ℕ) :
-    prog <+: (history.compileQuantityList e N Wd x qs prog qMap).1 := by
+    let out := history.compileQuantityList e N Wd x qs prog qMap
+    prog <+: out.1 ∧ out.1.length ≤ prog.length + 5 * qs.length ∧
+      ((∀ q, qMap q < prog.length) → ∀ q, out.2 q < out.1.length) := by
   induction qs generalizing prog qMap with
-  | nil => exact List.prefix_refl prog
-  | cons q qs ih =>
-    exact (history.emitQuantity_prefix e N Wd x q qMap prog).trans (ih _ _)
-
-private theorem VertexIteration.compileQuantityList_length_le (qs : List (T.HaloQuantity r k n))
-    (prog : List CompactReg) (qMap : T.HaloQuantity r k n → ℕ) :
-    (history.compileQuantityList e N Wd x qs prog qMap).1.length ≤
-      prog.length + 5 * qs.length := by
-  induction qs generalizing prog qMap with
-  | nil => simp [compileQuantityList]
+  | nil => exact ⟨List.prefix_refl _, le_rfl, id⟩
   | cons q qs ih =>
     classical
-    have h1 := (history.emitQuantity_spec e N Wd x q qMap prog).length_le
-    have h2 := ih (history.emitQuantity e N Wd x q qMap prog).2
-      (fun p => if p = q then (history.emitQuantity e N Wd x q qMap prog).1 else qMap p)
-    simp only [compileQuantityList, List.length_cons] at h2 ⊢
-    omega
+    let head := history.emitQuantity e N Wd x q qMap prog
+    obtain ⟨pref, idx, cost⟩ := history.emitQuantity_spec e N Wd x q qMap prog
+    obtain ⟨tail, size, valid⟩ := ih head.2 (fun p => if p = q then head.1 else qMap p)
+    refine ⟨pref.trans tail, size.trans ?_, fun h => valid fun p => ?_⟩
+    · rw [List.length_cons]
+      change head.2.length ≤ prog.length + 5 at cost
+      omega
+    · split
+      · exact idx
+      · exact (h p).trans_le pref.length_le
 
 /-- The halo program has at most five registers per quantity, after register `0`. -/
 theorem VertexIteration.length_compileQuantities_le :
     (history.compileQuantities e N Wd x).1.length ≤
       1 + 5 * (history.quantities e ∅ {x}).length :=
-  history.compileQuantityList_length_le e N Wd x (history.quantities e ∅ {x}) [.const 0] _
+  (history.compileQuantityList_spec e N Wd x (history.quantities e ∅ {x}) [.const 0] _).2.1
 
 end QuantityList
 
@@ -608,7 +561,7 @@ private theorem VertexIteration.emitQuantity_sound {q : T.HaloQuantity r k n}
     (tapeWord_lt_of_tapeFits
       (ht ▸ ((iterationBits T e T.fieldGrowth r k n Wd).symm t).property) w).le
   have hmax := (max_le_qtyCeiling T k W Wd).trans hbound
-  refine ⟨history.emitQuantity_lt e N Wd x q qMap prog, ?_⟩
+  refine ⟨(history.emitQuantity_spec e N Wd x q qMap prog).index_lt, ?_⟩
   cases q with
   | word w =>
     have hw : w ∈ history.haloWords e ∅ {x} := by
@@ -662,7 +615,7 @@ private theorem VertexIteration.compileQuantityList_sound :
     have hq_val := history.emitQuantity_sound e sel hW t ht x hbound (hsuf q List.mem_cons_self)
       qMap fun p hp => hinv p (hq_deps p hp)
     let r1 := history.emitQuantity e N Wd x q qMap prog
-    have hpref : prog <+: r1.2 := history.emitQuantity_prefix e N Wd x q qMap prog
+    have hpref : prog <+: r1.2 := (history.emitQuantity_spec e N Wd x q qMap prog).isPrefix
     have hres := compileQuantityList_sound suf (qs ++ [q]) r1.2
       (fun p => if p = q then r1.1 else qMap p)
       (fun q' hq' => hsuf q' (List.mem_cons_of_mem q hq'))

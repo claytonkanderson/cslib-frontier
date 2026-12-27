@@ -103,48 +103,46 @@ the restored width and the received offset of each oriented half-wire, and the r
 each tie segment of the outgoing and of the incoming external bundle. -/
 @[expose] def emitRefreshRecvRegs : RefreshRecvRegs p d₀ :=
   let here := (output L ports hn nl slots).nodes.symm v
-  let r6 := emitRegionCopies L res power here.1 midReg prog
-  let r7 := emitFinRegs
-    (fun idx : Fin (tieEnum (2 ^ p)).length =>
-      .gridDir (midReg (planTieArc L here.1 ((tieEnum (2 ^ p))[idx]))) r6.1 power) r6.2
-  let r8 := emitFinRegs (refreshRestoredReg L ports hn nl slots power r6.1 v midReg refWordReg)
-    r7.2
-  let r9 := emitFinRegs
-    (fun s : Fin (d₀ + d₀) =>
-      .sum (List.ofFn fun i : Fin s.val => r8.1 (Fin.castLE s.isLt.le i))) r8.2
-  let r10 := emitFinRegs
-    (fun j : Fin (2 ^ p) =>
-      .sum (r9.1 (finSumFinEquiv (.inl (slots (.inl ())))) ::
+  let copies := emitRegionCopies L res power here.1 midReg prog
+  buildRegs copies.2 do
+    let directions ← batchRegs fun idx : Fin (tieEnum (2 ^ p)).length =>
+      .gridDir (midReg (planTieArc L here.1 ((tieEnum (2 ^ p))[idx]))) copies.1 power
+    let widths ← batchRegs
+      (refreshRestoredReg L ports hn nl slots power copies.1 v midReg refWordReg)
+    let offsets ← batchRegs fun s : Fin (d₀ + d₀) =>
+      .sum (List.ofFn fun i : Fin s.val => widths (Fin.castLE s.isLt.le i))
+    let outgoing ← batchRegs fun j : Fin (2 ^ p) =>
+      .sum (offsets (finSumFinEquiv (.inl (slots (.inl ())))) ::
         List.ofFn fun j' : Fin j.val =>
-          midReg ((input L).edges.symm (here, Fin.castLE j.isLt.le j')))) r9.2
-  let r11 := emitFinRegs
-    (fun j : Fin (2 ^ p) =>
+          midReg ((input L).edges.symm (here, Fin.castLE j.isLt.le j')))
+    let incoming ← batchRegs fun j : Fin (2 ^ p) =>
       let idx := (arrival L ((base L).symm here)).symm j
-      .sum (r9.1 (finSumFinEquiv (.inr (slots (.inl ())))) ::
+      .sum (offsets (finSumFinEquiv (.inr (slots (.inl ())))) ::
         List.ofFn fun j' : Fin idx.val =>
-          midReg ((input L).edges.symm ((base L).symm here, Fin.castLE idx.isLt.le j'))))
-    r10.2
-  ⟨r6.1, r7.1, r8.1, r9.1, r10.1, r11.1, r11.2⟩
+          midReg ((input L).edges.symm ((base L).symm here, Fin.castLE idx.isLt.le j')))
+    return RefreshRecvRegs.mk copies.1 directions widths offsets outgoing incoming
 
 /-- `emitRefreshRecvRegs` only appends to the program. -/
 theorem emitRefreshRecvRegs_prefix :
     prog <+: (emitRefreshRecvRegs L ports hn nl slots res power v midReg refWordReg prog).prog := by
-  simp only [emitRefreshRecvRegs, emitRegionCopies, emitReg, emitFinRegs, List.append_assoc]
+  simp only [emitRefreshRecvRegs, buildRegs_batch, buildRegs_pure, emitRegionCopies, emitReg,
+    emitFinRegs, List.append_assoc]
   exact List.prefix_append ..
 
 /-- `emitRefreshRecvRegs` appends `refreshRecvRegCount p d₀` registers. -/
 theorem emitRefreshRecvRegs_length :
     (emitRefreshRecvRegs L ports hn nl slots res power v midReg refWordReg prog).prog.length =
       prog.length + refreshRecvRegCount p d₀ := by
-  unfold emitRefreshRecvRegs emitRegionCopies refreshRecvRegCount
-  simp only [emitFinRegs_length, emitReg, List.length_append, List.length_singleton]
+  simp only [emitRefreshRecvRegs, buildRegs_batch, buildRegs_pure, emitRegionCopies,
+    refreshRecvRegCount, emitFinRegs_length, emitReg, List.length_append, List.length_singleton]
   ring
 
 /-- The restored-width registers lie inside the extended program. -/
 theorem emitRefreshRecvRegs_restoredW_lt (s : Fin (d₀ + d₀)) :
     (emitRefreshRecvRegs L ports hn nl slots res power v midReg refWordReg prog).restoredW s <
       (emitRefreshRecvRegs L ports hn nl slots res power v midReg refWordReg prog).prog.length := by
-  simp only [emitRefreshRecvRegs, emitFinRegs, List.length_append, List.length_ofFn]
+  simp only [emitRefreshRecvRegs, buildRegs_batch, buildRegs_pure, emitFinRegs,
+    List.length_append, List.length_ofFn]
   omega
 
 /-- Appending the refresh-map instructions to a bounded program keeps it bounded, and the
@@ -164,34 +162,29 @@ theorem emitRefreshRecvRegs_bounded {M L' B : ℕ} (hp : ∀ g ∈ prog, g.Bound
     (∀ g ∈ rcv.prog, g.Bounded M L' B) ∧ rcv.copiesR ≤ M ∧ (∀ i, rcv.dirRegs i ≤ M) ∧
       (∀ s, rcv.restoredW s ≤ M) ∧ (∀ s, rcv.recvOff s ≤ M) ∧ (∀ j, rcv.outTieOff j ≤ M) ∧
       ∀ j, rcv.incTieOff j ≤ M := by
-  have hl11 := (emitRefreshRecvRegs_length L ports hn nl slots res power v midReg refWordReg
-    prog).trans_le hM
-  unfold emitRefreshRecvRegs at hl11 ⊢
-  extract_lets here r6 r7 r8 r9 r10 r11 at hl11
+  let here := (output L ports hn nl slots).nodes.symm v
   have hL : 2 ^ p ≤ L' := by
     refine le_trans ?_ hties
     simp only [tieEnum, List.length_ofFn]
     exact (Nat.le_mul_of_pos_left _ (Nat.two_pow_pos p)).trans (Nat.le_mul_of_pos_left _ two_pos)
-  have hle {q : List CompactReg} {i : ℕ} (hi : i < q.length) (hq : q <+: r11.2) : i ≤ M :=
-    Nat.lt_succ_iff.mp (hi.trans_le (hq.length_le.trans hl11))
-  have h10 : r10.2 <+: r11.2 := emitFinRegs_prefix ..
-  have h9 : r9.2 <+: r11.2 := (emitFinRegs_prefix ..).trans h10
-  have h8 : r8.2 <+: r11.2 := (emitFinRegs_prefix ..).trans h9
-  have h7 : r7.2 <+: r11.2 := (emitFinRegs_prefix ..).trans h8
-  have h6 : r6.2 <+: r11.2 := (emitFinRegs_prefix ..).trans h7
-  have hcopies : r6.1 ≤ M := hle (emitReg_lt ..) h6
-  have hrest (s) : r8.1 s ≤ M := hle (emitFinRegs_lt ..) h8
-  have hoff (s) : r9.1 s ≤ M := hle (emitFinRegs_lt ..) h9
   have hinc {vp : (Fin n × BitString r) × Fin (2 ^ p)} (hv : vp = here ∨ base L vp = here)
       (k : Fin (2 ^ p)) : midReg ((input L).edges.symm (vp, k)) ≤ M :=
     hmid _ (by
       simp only [incidentArcs, Set.mem_ofPred_eq, Equiv.apply_symm_apply, Set.mem_singleton_iff]
       exact hv.imp (congrArg Prod.fst) (congrArg Prod.fst))
-  have hp7 : ∀ g ∈ r7.2, g.Bounded M L' B := emitFinRegs_bounded _ _
-    (emitRegionCopies_bounded L res power here.1 midReg prog hp
-      (fun a => hmid _ (demandOrder_symm_mem_incidentArcs L here.1 a)) hties hcop)
-    fun idx => ⟨hmid _ (demandOrder_symm_mem_incidentArcs L here.1 _), hcopies, hpow⟩
-  have hp8 : ∀ g ∈ r8.2, g.Bounded M L' B := emitFinRegs_bounded _ _ hp7 fun s => by
+  refine (show RegCheck M L' B _ _ from ?_) ((emitRefreshRecvRegs_length ..).trans_le hM)
+  simp only [emitRefreshRecvRegs, buildRegs_batch, buildRegs_pure, emitRegionCopies]
+  refine .batch fun inc => .batch fun out => .batch fun off => .batch fun widths =>
+    .batch fun dirs => .single fun copies => fun _ =>
+      ⟨hp, ⟨by simpa using hties, List.forall_mem_map.mpr fun a _ =>
+        hmid _ (demandOrder_symm_mem_incidentArcs L here.1 a), Nat.mul_comm res power ▸ hcop⟩,
+        fun idx => ⟨hmid _ (demandOrder_symm_mem_incidentArcs L here.1 _), copies, hpow⟩,
+        ?_, fun s => .sum_ofFn (by have := s.isLt; omega) fun _ => widths _,
+        fun j => .sum_cons_ofFn (j.isLt.trans_le hL) (off _) fun _ => hinc (.inl rfl) _,
+        fun j => .sum_cons_ofFn (((arrival L ((base L).symm here)).symm j).isLt.trans_le hL)
+          (off _) fun _ => hinc (.inr (Equiv.apply_symm_apply ..)) _,
+        copies, dirs, widths, off, out, inc⟩
+  · intro s
     have hv := halfArc_incident L ports hn nl slots v (finSumFinEquiv.symm s)
     unfold refreshRestoredReg
     dsimp only at hv ⊢
@@ -201,20 +194,11 @@ theorem emitRefreshRecvRegs_bounded {M L' B : ℕ} (hp : ∀ g ∈ prog, g.Bound
       rw [ha] at hv
       rcases sl with ⟨⟩ | dir | _
       · exact .sum_ofFn hL (hinc hv)
-      · refine ⟨hcopies, hpow, href _ _ ?_⟩
+      · refine ⟨copies, hpow, href _ _ ?_⟩
         rcases hv with h | h
         · exact .inl (congrArg Prod.snd h)
         · exact .inr (by
             simpa [PortRefresh.route, RotationMap.neighbor_def] using congrArg Prod.snd h)
       · exact Nat.zero_le _
-  have hp9 : ∀ g ∈ r9.2, g.Bounded M L' B := emitFinRegs_bounded _ _ hp8 fun s =>
-    .sum_ofFn (by have := s.isLt; omega) fun _ => hrest _
-  have hp10 : ∀ g ∈ r10.2, g.Bounded M L' B := emitFinRegs_bounded _ _ hp9 fun j =>
-    .sum_cons_ofFn (j.isLt.trans_le hL) (hoff _) fun _ => hinc (.inl rfl) _
-  refine ⟨emitFinRegs_bounded _ _ hp10 fun j =>
-    .sum_cons_ofFn (((arrival L ((base L).symm here)).symm j).isLt.trans_le hL) (hoff _)
-      fun _ => hinc (.inr (Equiv.apply_symm_apply ..)) _,
-    hcopies, fun i => hle (emitFinRegs_lt ..) h7, hrest, hoff,
-    fun j => hle (emitFinRegs_lt ..) h10, fun j => hle (emitFinRegs_lt ..) (List.prefix_refl _)⟩
 
 end Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.RefreshNumbering

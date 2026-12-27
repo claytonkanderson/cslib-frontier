@@ -116,16 +116,16 @@ old demand and the packed widths of the eight supply wires of its motif. The dem
 and directions are read from `dirR`, the CD demand from `inReg (motifArc (motif k))`, and the
 payload words from `payReg`. The grid tape chunks and the padded demands come first and are not
 returned. -/
-def emitShrinkMapPadRegs : ShrinkMapPadRegs mc :=
-  let r1 := emitFinRegs (fun k : Fin mc =>
-    shrinkChunkReg power zeroR (dirR.dirAb k) (dirR.dirCd k) (party k)) prog
-  let r2 := emitFinRegs (fun k : Fin mc => .mul (dirR.cop k) (r1.1 k)) r1.2
-  let r3 := emitFinRegs (fun k : Fin mc => .sub (r2.1 k)
-    (shrinkDemandWReg zeroR (dirR.demAb k) (inReg (step.motifArc (motif k))) (party k))) r2.2
-  let r4 := emitFinRegs (fun ks : Fin (mc * 8) =>
+def emitShrinkMapPadRegs : ShrinkMapPadRegs mc := buildRegs prog do
+  let chunks ← batchRegs fun k : Fin mc =>
+    shrinkChunkReg power zeroR (dirR.dirAb k) (dirR.dirCd k) (party k)
+  let padded ← batchRegs fun k : Fin mc => .mul (dirR.cop k) (chunks k)
+  let padding ← batchRegs fun k : Fin mc => .sub (padded k)
+    (shrinkDemandWReg zeroR (dirR.demAb k) (inReg (step.motifArc (motif k))) (party k))
+  let supply ← batchRegs fun ks : Fin (mc * 8) =>
     .linear (dirR.cop (finProdFinEquiv.symm ks).1) power
-      (payReg (motif (finProdFinEquiv.symm ks).1) (supplyOrder (finProdFinEquiv.symm ks).2))) r3.2
-  ⟨r3.1, fun k e => r4.1 (finProdFinEquiv (k, supplyOrder.symm e)), r4.2⟩
+      (payReg (motif (finProdFinEquiv.symm ks).1) (supplyOrder (finProdFinEquiv.symm ks).2))
+  return ShrinkMapPadRegs.mk padding fun k e => supply (finProdFinEquiv (k, supplyOrder.symm e))
 
 /-- `emitShrinkMapPadRegs` only appends to the program. -/
 theorem emitShrinkMapPadRegs_prefix :
@@ -137,7 +137,8 @@ theorem emitShrinkMapPadRegs_prefix :
 theorem emitShrinkMapPadRegs_length :
     (step.emitShrinkMapPadRegs power motif party inReg payReg zeroR dirR prog).prog.length =
       prog.length + shrinkMapPadRegCount mc := by
-  simp only [emitShrinkMapPadRegs, shrinkMapPadRegCount, emitFinRegs_length]
+  simp only [emitShrinkMapPadRegs, buildRegs_batch, buildRegs_pure, shrinkMapPadRegCount,
+    emitFinRegs_length]
   ring
 
 /-- The instructions of `emitShrinkMapPadRegs` are bounded, and so are its padding and supply
@@ -151,25 +152,16 @@ theorem emitShrinkMapPadRegs_bounded {M L B_bits : ℕ}
     let padR := step.emitShrinkMapPadRegs power motif party inReg payReg zeroR dirR prog
     (∀ g ∈ padR.prog, g.Bounded M L B_bits) ∧ (∀ k, padR.pad k ≤ M) ∧
       ∀ k e, padR.supW k e ≤ M := by
-  have hl := (step.emitShrinkMapPadRegs_length power motif party inReg payReg zeroR dirR
-    prog).trans_le (le_of_max_le_left hM)
-  have hpow := le_of_max_le_right hM
-  unfold emitShrinkMapPadRegs at hl ⊢
-  extract_lets r1 r2 r3 r4 at hl
-  obtain ⟨hl, h4_le⟩ := emitFinRegs_le_of_length_le hl
-  obtain ⟨hl, h3_le⟩ := emitFinRegs_le_of_length_le hl
-  obtain ⟨hl, h2_le⟩ := emitFinRegs_le_of_length_le hl
-  obtain ⟨-, h1_le⟩ := emitFinRegs_le_of_length_le hl
-  refine ⟨?_, h3_le, fun _ _ => h4_le _⟩
-  iterate 4 refine emitFinRegs_bounded _ _ ?_ ?_
-  · exact hp
+  obtain ⟨hlen, hpow⟩ := max_le_iff.mp hM
+  refine (show RegCheck M L B_bits _ _ from ?_)
+    ((step.emitShrinkMapPadRegs_length ..).trans_le (hlen.trans (Nat.le_succ _)))
+  simp only [emitShrinkMapPadRegs, buildRegs_batch, buildRegs_pure]
+  refine .batch fun supply => .batch fun padding => .batch fun padded => .batch fun chunks =>
+    fun _ => ⟨hp, ?_, fun k => ⟨hcop k, chunks k⟩, fun k => ⟨padded k, ?_⟩,
+      fun _ => ⟨hcop _, hpow, hpay _ _⟩, padding, fun _ _ => supply _⟩
   · intro k
     cases party k <;> simp [shrinkChunkReg, CompactReg.Bounded, hdirAb, hdirCd, hzero, hpow]
-  · exact fun k => ⟨hcop k, h1_le k⟩
-  · intro k
-    refine ⟨h2_le k, ?_⟩
-    cases party k <;> simp [shrinkDemandWReg, hdemAb, hcd, hzero]
-  · exact fun _ => ⟨hcop _, hpow, hpay _ _⟩
+  · cases party k <;> simp [shrinkDemandWReg, hdemAb, hcd, hzero]
 
 end MapPadRegs
 
@@ -265,7 +257,7 @@ theorem emitShrinkMapPadRegs_sound (res power : ℕ) {mc : ℕ}
       have := le_max_left (power + WordMax) Wmax
       have := le_max_right (power + WordMax) Wmax
       exact max_le (by omega) (by omega))
-  unfold emitShrinkMapPadRegs
+  simp (config := { zeta := false }) only [emitShrinkMapPadRegs, buildRegs_batch, buildRegs_pure]
   extract_lets r1 r2 r3 r4
   have hp3 : prog <+: r3.2 :=
     ((emitFinRegs_prefix ..).trans (emitFinRegs_prefix ..)).trans (emitFinRegs_prefix ..)

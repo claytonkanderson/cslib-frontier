@@ -261,15 +261,16 @@ them. -/
 def emitRefreshHidRegs : RefreshHidRegs p :=
   let outW := fun k => midReg (outHalfArc L ports hn nl slots v k)
   let inW := fun k => midReg (inHalfArc L ports hn nl slots v k)
-  let r1 := emitReg prog (.sum (List.ofFn outW))
-  let r2 := emitReg r1.2 (.sum (List.ofFn inW))
-  let r3 := emitReg r2.2 (.sum [r1.1, r2.1])
-  let r0 := emitReg r3.2 (.const 0)
-  let r4 := emitFinRegs (fun k : Fin (2 ^ p) =>
-    .sum (List.ofFn fun k' : Fin k.val => outW (Fin.castLE k.isLt.le k'))) r0.2
-  let r5 := emitFinRegs (fun k : Fin (2 ^ p) =>
-    .sum (r1.1 :: List.ofFn fun k' : Fin k.val => inW (Fin.castLE k.isLt.le k'))) r4.2
-  ⟨r3.1, r0.1, r4.1, r5.1, r5.2⟩
+  buildRegs prog do
+    let outgoing ← singleReg (.sum (List.ofFn outW))
+    let incoming ← singleReg (.sum (List.ofFn inW))
+    let hidden ← singleReg (.sum [outgoing, incoming])
+    let zeroReg ← singleReg (.const 0)
+    let outOff ← batchRegs fun k : Fin (2 ^ p) =>
+      .sum (List.ofFn fun i : Fin k.val => outW (Fin.castLE k.isLt.le i))
+    let inOff ← batchRegs fun k : Fin (2 ^ p) =>
+      .sum (outgoing :: List.ofFn fun i : Fin k.val => inW (Fin.castLE k.isLt.le i))
+    return RefreshHidRegs.mk hidden zeroReg outOff inOff
 
 /-- `emitRefreshHidRegs` only appends to the program. -/
 theorem emitRefreshHidRegs_prefix :
@@ -281,8 +282,9 @@ theorem emitRefreshHidRegs_prefix :
 theorem emitRefreshHidRegs_length :
     (emitRefreshHidRegs L ports hn nl slots v midReg prog).prog.length =
       prog.length + refreshHidRegCount p := by
-  unfold emitRefreshHidRegs refreshHidRegCount
-  simp only [emitFinRegs_length, emitReg, List.length_append, List.length_singleton]; ring
+  simp only [emitRefreshHidRegs, buildRegs_single, buildRegs_batch, buildRegs_pure,
+    refreshHidRegCount, emitFinRegs_length, emitReg, List.length_append, List.length_singleton]
+  ring
 
 /-- Appending the hidden-word instructions to a bounded program keeps it bounded, and the returned
 hidden-width, zero and offset registers are at most `M`, when the registers of the half-field arcs
@@ -295,25 +297,14 @@ theorem emitRefreshHidRegs_bounded {M L' B : ℕ} (hp : ∀ g ∈ prog, g.Bounde
     let h := emitRefreshHidRegs L ports hn nl slots v midReg prog
     (∀ g ∈ h.prog, g.Bounded M L' B) ∧
     h.hiddenR ≤ M ∧ h.zeroR ≤ M ∧ (∀ k, h.outOff k ≤ M) ∧ ∀ k, h.inOff k ≤ M := by
-  unfold emitRefreshHidRegs
-  extract_lets outW inW r1 r2 r3 r0 r4 r5
-  have hl5 : r5.2.length ≤ M + 1 :=
-    (emitRefreshHidRegs_length L ports hn nl slots v midReg prog).trans_le hM
-  have hle {q : List CompactReg} {i : ℕ} (hi : i < q.length) (hq : q <+: r5.2) : i ≤ M :=
-    Nat.lt_succ_iff.mp (hi.trans_le (hq.length_le.trans hl5))
-  have h45 : r4.2 <+: r5.2 := emitFinRegs_prefix ..
-  have h05 : r0.2 <+: r5.2 := (emitFinRegs_prefix ..).trans h45
-  have h35 : r3.2 <+: r5.2 := (emitReg_prefix ..).trans h05
-  have h25 : r2.2 <+: r5.2 := (emitReg_prefix ..).trans h35
-  have h1 : r1.1 ≤ M := hle (emitReg_lt ..) ((emitReg_prefix ..).trans h25)
-  have h2 : 2 ≤ L' := hn.trans hL
-  refine ⟨emitFinRegs_bounded _ _ (emitFinRegs_bounded _ _ (emitReg_bounded (emitReg_bounded
-    (emitReg_bounded (emitReg_bounded hp (.sum_ofFn hL hout)) (.sum_ofFn hL hin))
-    (.sum_pair h2 h1 (hle (emitReg_lt ..) h25))) (Nat.zero_le _))
-    fun k => .sum_ofFn (k.isLt.le.trans hL) fun _ => hout _)
-    fun k => .sum_cons_ofFn (k.isLt.trans_le hL) h1 fun _ => hin _,
-    hle (emitReg_lt ..) h35, hle (emitReg_lt ..) h05, fun k => hle (emitFinRegs_lt ..) h45,
-    fun k => hle (emitFinRegs_lt ..) (List.prefix_refl _)⟩
+  refine (show RegCheck M L' B _ _ from ?_) ((emitRefreshHidRegs_length ..).trans_le hM)
+  simp only [emitRefreshHidRegs, buildRegs_single, buildRegs_batch, buildRegs_pure]
+  exact .batch fun inc => .batch fun out => .single fun z => .single fun hidden =>
+    .single fun incoming => .single fun outgoing => fun _ =>
+      ⟨hp, .sum_ofFn hL hout, .sum_ofFn hL hin, .sum_pair (hn.trans hL) outgoing incoming,
+        Nat.zero_le _, fun k => .sum_ofFn (k.isLt.le.trans hL) fun _ => hout _,
+        fun k => .sum_cons_ofFn (k.isLt.trans_le hL) outgoing fun _ => hin _,
+        hidden, z, out, inc⟩
 
 end HiddenRegs
 
@@ -343,7 +334,8 @@ theorem emitRefreshHidRegs_sound {D : Type} {d₀ pad : ℕ} (N : L.Network K)
       (inHalfWidth L N ports hn nl slots v k) := hin k
   have hsum : ∑ k, outHalfWidth L N ports hn nl slots v k +
       ∑ k, inHalfWidth L N ports hn nl slots v k ≤ bound := hbd
-  unfold emitRefreshHidRegs
+  simp (config := { zeta := false }) only
+    [emitRefreshHidRegs, buildRegs_single, buildRegs_batch, buildRegs_pure]
   extract_lets outW inW r1 r2 r3 r0 r4 r5
   have hr1 : RegHolds bound inp r1.2 r1.1 (∑ k, outHalfWidth L N ports hn nl slots v k) :=
     .emitReg_sum_ofFn hout' ((Nat.le_add_right ..).trans hsum)

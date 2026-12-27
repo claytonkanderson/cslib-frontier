@@ -42,6 +42,10 @@ With `Recipe.length_eCompactHead_le`, this bounds the encoded length of a whole 
 ## Main definitions
 
 * `Recipe.emitReg`, `Recipe.emitFinRegs`: append one instruction or a batch of instructions.
+* `Recipe.buildRegs`: name registers in a sequence of `singleReg` and `batchRegs` calls and
+  pass the final program to the result constructor.
+* `Recipe.RegCheck`: check a block against the capacity of its final program. Register indices
+  start at zero, so a program of length `M + 1` still fits an index bound of `M`.
 * `Recipe.RegHolds`: register `r` of a program exists and holds value `v`.
 * `Recipe.CompactOp.Bounded`: every natural in a compact operation is at most `M` and every list
   has length at most `L`.
@@ -282,18 +286,80 @@ theorem emitFinRegs_lt {m : ℕ} (f : Fin m → CompactReg) (prog : List Compact
     (emitFinRegs f prog).1 i < (emitFinRegs f prog).2.length := by
   simp [emitFinRegs, i.isLt]
 
-/-- Work backwards from a bound on the final program. Each batch supplies both a length
-bound for the preceding program and bounds on all the indices it allocated. -/
-theorem emitFinRegs_le_of_length_le {m M : ℕ} {f : Fin m → CompactReg} {prog : List CompactReg}
-    (h : (emitFinRegs f prog).2.length ≤ M) :
-    prog.length ≤ M ∧ ∀ i, (emitFinRegs f prog).1 i ≤ M :=
-  ⟨(emitFinRegs_prefix ..).length_le.trans h, fun i => (emitFinRegs_lt _ _ i).le.trans h⟩
-
 /-- `emitFinRegs` preserves `CompactReg.Bounded`. -/
 theorem emitFinRegs_bounded {m M L B : ℕ} (f : Fin m → CompactReg) (prog : List CompactReg)
     (hp : ∀ g ∈ prog, g.Bounded M L B) (hf : ∀ i, (f i).Bounded M L B) :
     ∀ g ∈ (emitFinRegs f prog).2, g.Bounded M L B :=
   List.forall_mem_append.mpr ⟨hp, List.forall_mem_ofFn_iff.mpr hf⟩
+
+/-! ### Straight-line blocks
+
+Use the state monad to thread the instruction list. The last action returns a constructor waiting
+for the final program, so register bundles keep their existing representation. The bound rules
+peel off the final instruction or batch. Each rule brings the fresh addresses into scope and
+leaves only the local operand checks for that batch. The largest legal address is `M`, so a
+program of length `M + 1` still fits. -/
+
+/-- Assemble a register bundle from a sequence of emissions and the final program. -/
+def buildRegs {α : Type} (prog : List CompactReg)
+    (block : StateM (List CompactReg) (List CompactReg → α)) : α :=
+  let r := block.run prog
+  r.1 r.2
+
+/-- Emit one instruction in a block. -/
+def singleReg (g : CompactReg) : StateM (List CompactReg) ℕ := fun p => emitReg p g
+
+/-- Emit a batch in a block. -/
+def batchRegs {m : ℕ} (f : Fin m → CompactReg) : StateM (List CompactReg) (Fin m → ℕ) :=
+  emitFinRegs f
+
+/-- Running a batch agrees exactly with the primitive emitter, including register numbering. -/
+theorem buildRegs_batch {α : Type} {m : ℕ} (p : List CompactReg) (f : Fin m → CompactReg)
+    (k : (Fin m → ℕ) → StateM (List CompactReg) (List CompactReg → α)) :
+    buildRegs p (batchRegs f >>= k) =
+      let r := emitFinRegs f p
+      buildRegs r.2 (k r.1) := rfl
+
+/-- The one-instruction case of `buildRegs_batch`. -/
+theorem buildRegs_single {α : Type} (p : List CompactReg) (g : CompactReg)
+    (k : ℕ → StateM (List CompactReg) (List CompactReg → α)) :
+    buildRegs p (singleReg g >>= k) =
+      let r := emitReg p g
+      buildRegs r.2 (k r.1) := rfl
+
+/-- Finish a bundle without adding any further registers. -/
+theorem buildRegs_pure {α : Type} (p : List CompactReg) (k : List CompactReg → α) :
+    buildRegs p (pure k) = k p := rfl
+
+/-- Obligations for a block with final program `p` and postcondition `Q`. -/
+def RegCheck (M L B : ℕ) (p : List CompactReg) (Q : Prop) : Prop :=
+  p.length ≤ M + 1 → (∀ g ∈ p, g.Bounded M L B) ∧ Q
+
+namespace RegCheck
+
+variable {M L B : ℕ} {p : List CompactReg} {Q : Prop}
+
+/-- Check a single emission. Earlier instructions and the postcondition may use the fact
+that the new register fits. -/
+theorem single {g : CompactReg}
+    (h : (emitReg p g).1 ≤ M → RegCheck M L B p (g.Bounded M L B ∧ Q)) :
+    RegCheck M L B (emitReg p g).2 Q := by
+  intro cap
+  obtain ⟨hp, hg, hq⟩ := h (Nat.lt_succ_iff.mp ((emitReg_lt ..).trans_le cap))
+    ((emitReg_prefix ..).length_le.trans cap)
+  exact ⟨emitReg_bounded hp hg, hq⟩
+
+/-- Check all the instructions of a batch with one bound for its index map. -/
+theorem batch {m : ℕ} {f : Fin m → CompactReg}
+    (h : (∀ i, (emitFinRegs f p).1 i ≤ M) →
+      RegCheck M L B p ((∀ i, (f i).Bounded M L B) ∧ Q)) :
+    RegCheck M L B (emitFinRegs f p).2 Q := by
+  intro cap
+  obtain ⟨hp, hf, hq⟩ := h (fun i => Nat.lt_succ_iff.mp ((emitFinRegs_lt _ _ i).trans_le cap))
+    ((emitFinRegs_prefix ..).length_le.trans cap)
+  exact ⟨emitFinRegs_bounded f p hp hf, hq⟩
+
+end RegCheck
 
 /-- Inside an appended batch, a register written by any prefix still has its original value. -/
 theorem getD_of_prefix_agreement {bound k val : ℕ} {input : List Bool} {rs : List ℕ}

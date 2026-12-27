@@ -187,15 +187,15 @@ variable (res power : ℕ) {c : ℕ} (motif : Fin c → step.geometry.Motif)
 
 /-- Emit the AB total, the AB demand and the grid copy count of each of `c` motifs, in `3 * c`
 registers. -/
-def emitMotifBatch : MotifBatchRegs c :=
-  let r1 := emitFinRegs (fun i : Fin c =>
-    .sum (List.ofFn fun k : Fin (quarter (2 ^ j)) => inReg (step.motifAbArc (motif i) k))) prog
-  let r2 := emitFinRegs (fun i : Fin c =>
-    .balanced (r1.1 i) (3 * quarter (2 ^ j))
-      ((relativeBundleOrder step.geometry).motifOrder.symm (motif i)).2.val) r1.2
-  let r3 := emitFinRegs (fun i : Fin c =>
-    .gridCopies [r2.1 i, inReg (step.motifArc (motif i))] (power * res)) r2.2
-  ⟨r1.1, r2.1, r3.1, r3.2⟩
+def emitMotifBatch : MotifBatchRegs c := buildRegs prog do
+  let totals ← batchRegs fun i : Fin c =>
+    .sum (List.ofFn fun k : Fin (quarter (2 ^ j)) => inReg (step.motifAbArc (motif i) k))
+  let demands ← batchRegs fun i : Fin c =>
+    .balanced (totals i) (3 * quarter (2 ^ j))
+      ((relativeBundleOrder step.geometry).motifOrder.symm (motif i)).2.val
+  let copies ← batchRegs fun i : Fin c =>
+    .gridCopies [demands i, inReg (step.motifArc (motif i))] (power * res)
+  return MotifBatchRegs.mk totals demands copies
 
 /-- `emitMotifBatch` only appends to the program. -/
 theorem emitMotifBatch_prefix :
@@ -205,7 +205,8 @@ theorem emitMotifBatch_prefix :
 /-- `emitMotifBatch` appends `3 * c` registers. -/
 theorem emitMotifBatch_length :
     (step.emitMotifBatch res power motif inReg prog).prog.length = prog.length + 3 * c := by
-  unfold emitMotifBatch; simp only [emitFinRegs_length]; ring
+  simp only [emitMotifBatch, buildRegs_batch, buildRegs_pure, emitFinRegs_length]
+  ring
 
 /-- The instructions of `emitMotifBatch` are bounded, and so are its register indices. -/
 theorem emitMotifBatch_bounded {M L B_bits : ℕ}
@@ -217,21 +218,17 @@ theorem emitMotifBatch_bounded {M L B_bits : ℕ}
     let b := step.emitMotifBatch res power motif inReg prog
     (∀ g ∈ b.prog, g.Bounded M L B_bits) ∧
     (∀ i, b.abTot i ≤ M) ∧ (∀ i, b.demAb i ≤ M) ∧ (∀ i, b.cop i ≤ M) := by
-  unfold emitMotifBatch
-  extract_lets r1 r2 r3
-  have hl : r3.2.length ≤ M :=
-    (step.emitMotifBatch_length res power motif inReg prog).trans_le (le_of_max_le_left hM)
-  obtain ⟨hl, h3_le⟩ := emitFinRegs_le_of_length_le hl
-  obtain ⟨hl, h2_le⟩ := emitFinRegs_le_of_length_le hl
-  obtain ⟨-, h1_le⟩ := emitFinRegs_le_of_length_le hl
   simp only [max_le_iff] at hM
-  obtain ⟨_, hq, hpr⟩ := hM
-  refine ⟨?_, h1_le, h2_le, h3_le⟩
-  iterate 3 refine emitFinRegs_bounded _ _ ?_ ?_
-  exacts [hp, fun i => .sum_ofFn hL fun _ => hab i _, fun i => ⟨h1_le i, hq,
-    ((relativeBundleOrder step.geometry).motifOrder.symm (motif i)).2.isLt.le.trans hq⟩,
-    fun i => ⟨(two_le_quarter j).trans hL,
-      List.forall_mem_cons.2 ⟨h2_le i, List.forall_mem_singleton.2 (hcd i)⟩, hpr⟩]
+  obtain ⟨hlen, hq, hpr⟩ := hM
+  refine (show RegCheck M L B_bits _ _ from ?_)
+    ((step.emitMotifBatch_length ..).trans_le (hlen.trans (Nat.le_succ _)))
+  simp only [emitMotifBatch, buildRegs_batch, buildRegs_pure]
+  refine .batch fun copies => .batch fun demands => .batch fun totals => fun _ =>
+    ⟨hp, fun i => .sum_ofFn hL fun _ => hab i _, fun i => ⟨totals i, hq,
+      ((relativeBundleOrder step.geometry).motifOrder.symm (motif i)).2.isLt.le.trans hq⟩,
+      fun i => ⟨(two_le_quarter j).trans hL,
+        List.forall_mem_cons.2 ⟨demands i, List.forall_mem_singleton.2 (hcd i)⟩, hpr⟩,
+      totals, demands, copies⟩
 
 end MotifBatch
 
@@ -259,7 +256,7 @@ theorem emitMotifBatch_sound {K : Type*} (res power : ℕ) (N : A.Network K)
         (step.inputNetwork N).width (motif i)) res power)) := by
   have hsize (i) := step.motifBounds res power N (motif i) (fun k => (hinAb i k).2) (hinCd i).2
   rw [max_le_iff] at hbd
-  unfold emitMotifBatch
+  simp (config := { zeta := false }) only [emitMotifBatch, buildRegs_batch, buildRegs_pure]
   extract_lets r1 r2 r3
   have hr1 (i) := RegHolds.emitFinRegs_sum_ofFn (fun i k => (hinAb i k).1)
     (fun i => (hsize i).total.trans hbd.1) i
@@ -332,17 +329,17 @@ variable (v : Fin (n * 2 ^ tagBits (2 ^ j)) × BitString r)
 
 /-- Emit the fiber width, the half-wire offsets and a zero register for the fiber at `v`. The
 owner widths, which the fiber width and the offsets sum, come first and are not returned. -/
-def emitShrinkFiberRegs : ShrinkFiberRegs oc (2 ^ j) :=
-  let r1 := emitFinRegs (fun o : Fin oc =>
-    .sum (List.ofFn fun i : Fin (2 ^ j + 2 ^ j) => inReg (step.ownerHalfArc v owners o i))) prog
-  let r2 := emitReg r1.2 (.sum (List.ofFn r1.1))
-  let r3 := emitFinRegs (fun oi : Fin (oc * (2 ^ j + 2 ^ j)) =>
+def emitShrinkFiberRegs : ShrinkFiberRegs oc (2 ^ j) := buildRegs prog do
+  let widths ← batchRegs fun o : Fin oc =>
+    .sum (List.ofFn fun i : Fin (2 ^ j + 2 ^ j) => inReg (step.ownerHalfArc v owners o i))
+  let fiber ← singleReg (.sum (List.ofFn widths))
+  let offsets ← batchRegs fun oi : Fin (oc * (2 ^ j + 2 ^ j)) =>
     let p := finProdFinEquiv.symm oi
-    .sum ((List.ofFn fun o' : Fin p.1.val => r1.1 (Fin.castLE p.1.isLt.le o')) ++
+    .sum ((List.ofFn fun o' : Fin p.1.val => widths (Fin.castLE p.1.isLt.le o')) ++
       List.ofFn fun i' : Fin p.2.val =>
-        inReg (step.ownerHalfArc v owners p.1 (Fin.castLE p.2.isLt.le i')))) r2.2
-  let r0 := emitReg r3.2 (.const 0)
-  ⟨r2.1, r3.1, r0.1, r0.2⟩
+        inReg (step.ownerHalfArc v owners p.1 (Fin.castLE p.2.isLt.le i')))
+  let zeroReg ← singleReg (.const 0)
+  return ShrinkFiberRegs.mk fiber offsets zeroReg
 
 /-- `emitShrinkFiberRegs` only appends to the program. -/
 theorem emitShrinkFiberRegs_prefix :
@@ -354,8 +351,9 @@ theorem emitShrinkFiberRegs_prefix :
 theorem emitShrinkFiberRegs_length :
     (step.emitShrinkFiberRegs v owners inReg prog).prog.length =
       prog.length + shrinkFiberRegCount oc j := by
-  unfold emitShrinkFiberRegs shrinkFiberRegCount
-  simp only [emitFinRegs_length, emitReg, List.length_append, List.length_singleton]; ring
+  simp only [emitShrinkFiberRegs, buildRegs_batch, buildRegs_single, buildRegs_pure,
+    emitFinRegs_length, emitReg, List.length_append, List.length_singleton, shrinkFiberRegCount]
+  ring
 
 /-- The instructions of `emitShrinkFiberRegs` are bounded, and so are its fiber width, half-wire
 offset and zero registers. -/
@@ -367,26 +365,19 @@ theorem emitShrinkFiberRegs_bounded {M L B_bits : ℕ}
     let fib := step.emitShrinkFiberRegs v owners inReg prog
     (∀ g ∈ fib.prog, g.Bounded M L B_bits) ∧
     fib.fiberW ≤ M ∧ (∀ oi, fib.halfOff oi ≤ M) ∧ fib.zeroR ≤ M := by
-  unfold emitShrinkFiberRegs
-  extract_lets r1 r2 r3 r0
-  have h0_le : r3.2.length ≤ M := (emitReg_prefix ..).length_le.trans
-    ((step.emitShrinkFiberRegs_length v owners inReg prog).trans_le hM)
-  obtain ⟨hl2, h3_le⟩ := emitFinRegs_le_of_length_le h0_le
-  have h2_le : r1.2.length ≤ M := (emitReg_prefix ..).length_le.trans hl2
-  obtain ⟨-, h1_le⟩ := emitFinRegs_le_of_length_le h2_le
   have := Nat.one_le_two_pow (n := j)
   rw [max_le_iff] at hL
-  refine ⟨emitReg_bounded (emitFinRegs_bounded _ _ (emitReg_bounded
-    (emitFinRegs_bounded _ _ hp fun o => .sum_ofFn (by simpa using hL.1) fun _ => hin o _)
-    (.sum_ofFn (by omega) h1_le)) fun oi =>
-      ⟨by
-        have := (finProdFinEquiv.symm oi).1.isLt
-        have := (finProdFinEquiv.symm oi).2.isLt
-        simp only [List.length_append, List.length_ofFn]
-        omega,
-      List.forall_mem_append.mpr ⟨List.forall_mem_ofFn_iff.mpr fun _ => h1_le _,
-        List.forall_mem_ofFn_iff.mpr fun _ => hin _ _⟩⟩) (Nat.zero_le _),
-    h2_le, h3_le, h0_le⟩
+  refine (show RegCheck M L B_bits _ _ from ?_)
+    ((step.emitShrinkFiberRegs_length ..).trans_le (hM.trans (Nat.le_succ _)))
+  simp only [emitShrinkFiberRegs, buildRegs_batch, buildRegs_single, buildRegs_pure]
+  refine .single fun zeroReg => .batch fun offsets => .single fun fiber => .batch fun widths =>
+    fun _ => ⟨hp, fun o => .sum_ofFn hL.1 (hin o), .sum_ofFn (by omega) widths, fun oi =>
+      ⟨?_, List.forall_mem_append.mpr ⟨List.forall_mem_ofFn_iff.mpr fun _ => widths _,
+        List.forall_mem_ofFn_iff.mpr fun _ => hin _ _⟩⟩, Nat.zero_le _, fiber, offsets, zeroReg⟩
+  have := (finProdFinEquiv.symm oi).1.isLt
+  have := (finProdFinEquiv.symm oi).2.isLt
+  simp only [List.length_append, List.length_ofFn]
+  omega
 
 end FiberRegs
 
@@ -407,7 +398,8 @@ theorem emitShrinkFiberRegs_sound {K : Type} (N : A.Network K)
       (step.halfOffset N v owners o i) := by
   have hown (o) : step.ownerWidth N v owners o ≤ bound :=
     (Finset.single_le_sum (fun _ _ => Nat.zero_le _) (Finset.mem_univ o)).trans hbd
-  unfold emitShrinkFiberRegs
+  simp (config := { zeta := false }) only
+    [emitShrinkFiberRegs, buildRegs_batch, buildRegs_single, buildRegs_pure]
   extract_lets r1 r2 r3 r0
   have hr1 (o) : RegHolds bound halo r1.2 (r1.1 o) (step.ownerWidth N v owners o) :=
     RegHolds.emitFinRegs_sum_ofFn
@@ -463,13 +455,14 @@ the register `fiberWReg` of the fiber width. The motif batch and the total width
 words, from which these are computed, are not returned. -/
 def emitShrinkPrivRegs : ShrinkPrivRegs pc :=
   let b := step.emitMotifBatch res power (fun i : Fin pc => (privOrder.symm i).1.val.1) inReg prog
-  let r1 := emitFinRegs (fun i : Fin pc =>
-    .linear (b.cop i) power (payReg (privOrder.symm i).1.val.1 (privOrder.symm i).2.val)) b.prog
-  let r2 := emitReg r1.2 (.sum (List.ofFn r1.1))
-  let r3 := emitFinRegs (fun i : Fin pc =>
-    .sum (fiberWReg :: List.ofFn fun i' : Fin i.val => r1.1 (Fin.castLE i.isLt.le i'))) r2.2
-  let r4 := emitReg r3.2 (.sum [fiberWReg, r2.1])
-  ⟨r1.1, r3.1, r4.1, r4.2⟩
+  buildRegs b.prog do
+    let widths ← batchRegs fun i : Fin pc =>
+      .linear (b.cop i) power (payReg (privOrder.symm i).1.val.1 (privOrder.symm i).2.val)
+    let total ← singleReg (.sum (List.ofFn widths))
+    let offsets ← batchRegs fun i : Fin pc =>
+      .sum (fiberWReg :: List.ofFn fun i' : Fin i.val => widths (Fin.castLE i.isLt.le i'))
+    let hidden ← singleReg (.sum [fiberWReg, total])
+    return ShrinkPrivRegs.mk widths offsets hidden
 
 /-- `emitShrinkPrivRegs` only appends to the program. -/
 theorem emitShrinkPrivRegs_prefix :
@@ -481,7 +474,8 @@ theorem emitShrinkPrivRegs_prefix :
 theorem emitShrinkPrivRegs_length :
     (step.emitShrinkPrivRegs res power v privOrder inReg payReg fiberWReg prog).prog.length =
       prog.length + shrinkPrivRegCount pc := by
-  simp only [emitShrinkPrivRegs, shrinkPrivRegCount, emitFinRegs_length, emitReg,
+  simp only [emitShrinkPrivRegs, buildRegs_batch, buildRegs_single, buildRegs_pure,
+    shrinkPrivRegCount, emitFinRegs_length, emitReg,
     List.length_append, List.length_singleton, step.emitMotifBatch_length]; ring
 
 /-- The instructions of `emitShrinkPrivRegs` are bounded, and so are its private width, private
@@ -498,26 +492,20 @@ theorem emitShrinkPrivRegs_bounded {M L B_bits : ℕ}
     let priv := step.emitShrinkPrivRegs res power v privOrder inReg payReg fiberWReg prog
     (∀ g ∈ priv.prog, g.Bounded M L B_bits) ∧
     (∀ i, priv.privW i ≤ M) ∧ (∀ i, priv.privOff i ≤ M) ∧ priv.hiddenR ≤ M := by
-  unfold emitShrinkPrivRegs
-  extract_lets b r1 r2 r3 r4
-  have h4_le : r3.2.length ≤ M := (emitReg_prefix ..).length_le.trans
-    ((step.emitShrinkPrivRegs_length res power v privOrder inReg payReg fiberWReg prog).trans_le
-      (le_of_max_le_left hM))
-  obtain ⟨hl2, h3_le⟩ := emitFinRegs_le_of_length_le h4_le
-  have h2_le : r1.2.length ≤ M := (emitReg_prefix ..).length_le.trans hl2
-  obtain ⟨hb, h1_le⟩ := emitFinRegs_le_of_length_le h2_le
   simp only [max_le_iff] at hL hM
   obtain ⟨hq, hpc⟩ := hL
-  have htwo := (two_le_quarter j).trans hq
-  obtain ⟨_, hq', hpr, hpow⟩ := hM
+  obtain ⟨hlen, hq', hpr, hpow⟩ := hM
+  have hb : prog.length + 3 * pc ≤ M := by unfold shrinkPrivRegCount at hlen; omega
   obtain ⟨hpB, _, _, hcop⟩ := step.emitMotifBatch_bounded res power
     (fun i : Fin pc => (privOrder.symm i).1.val.1) inReg prog hp hab hcd hq
-    (max_le ((step.emitMotifBatch_length ..).symm.trans_le hb) (max_le hq' hpr))
-  exact ⟨emitReg_bounded (emitFinRegs_bounded _ _ (emitReg_bounded
-    (emitFinRegs_bounded _ _ hpB fun i => ⟨hcop i, hpow, hpay i⟩)
-    (.sum_ofFn hpc h1_le)) fun i =>
-      .sum_cons_ofFn (i.isLt.trans_le hpc) hfib fun _ => h1_le _)
-    (.sum_pair htwo hfib h2_le), h1_le, h3_le, h4_le⟩
+    (max_le hb (max_le hq' hpr))
+  refine (show RegCheck M L B_bits _ _ from ?_)
+    ((step.emitShrinkPrivRegs_length ..).trans_le (hlen.trans (Nat.le_succ _)))
+  simp only [emitShrinkPrivRegs, buildRegs_batch, buildRegs_single, buildRegs_pure]
+  exact .single fun hidden => .batch fun offsets => .single fun total => .batch fun widths =>
+    fun _ => ⟨hpB, fun i => ⟨hcop i, hpow, hpay i⟩, .sum_ofFn hpc widths,
+      fun i => .sum_cons_ofFn (i.isLt.trans_le hpc) hfib fun _ => widths _,
+      .sum_pair ((two_le_quarter j).trans hq) hfib total, widths, offsets, hidden⟩
 
 end PrivRegs
 
@@ -568,7 +556,8 @@ theorem emitShrinkPrivRegs_sound {K : Type} [CommSemiring K] (S : ShrinkGrid K) 
     simpa [privateWidth] using Finset.sum_le_sum (s := Finset.univ) fun i _ => hprivLe i
   have hhidLe : step.fiberWidth N v owners + step.privateWidth N term v privOrder ≤ bound :=
     (Nat.add_le_add_left hprivSumLe _).trans hbd
-  unfold emitShrinkPrivRegs
+  simp (config := { zeta := false }) only
+    [emitShrinkPrivRegs, buildRegs_batch, buildRegs_single, buildRegs_pure]
   extract_lets b r1 r2 r3 r4
   have hcop (i : Fin pc) : RegHolds bound halo b.prog (b.cop i)
       ((runCompactRegs bound halo b.prog).getD (b.cop i) 0) := ⟨emitFinRegs_lt _ _ i, rfl⟩

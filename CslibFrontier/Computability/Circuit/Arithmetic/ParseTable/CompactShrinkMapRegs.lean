@@ -134,28 +134,29 @@ variable (res power : ℕ) (v : Fin (n * 2 ^ tagBits (2 ^ j)) × BitString r)
 
 /-- Emit the width and the offset of every output half-wire at `v`. The AB totals, AB demands,
 copy counts and supply widths of their motifs come first and are not returned. -/
-def emitShrinkOutRegs : ShrinkOutRegs out :=
-  let r1 := emitFinRegs (step.shrinkOutAbTotReg v inReg) prog
-  let r2 := emitFinRegs (step.shrinkOutDemAbReg v r1.1) r1.2
-  let r3 := emitFinRegs (step.shrinkOutCopReg res power v inReg r2.1) r2.2
-  let r4 := emitFinRegs (step.shrinkOutSupReg power v payReg r3.1) r3.2
-  let r5 := emitFinRegs (step.shrinkOutHalfReg v r4.1) r4.2
-  let r6 := emitFinRegs (fun s : Fin (out + out) =>
-    .sum (List.ofFn fun i : Fin s.val => r5.1 (Fin.castLE s.isLt.le i))) r5.2
-  ⟨r5.1, r6.1, r6.2⟩
+def emitShrinkOutRegs : ShrinkOutRegs out := buildRegs prog do
+  let totals ← batchRegs (step.shrinkOutAbTotReg v inReg)
+  let demands ← batchRegs (step.shrinkOutDemAbReg v totals)
+  let copies ← batchRegs (step.shrinkOutCopReg res power v inReg demands)
+  let supply ← batchRegs (step.shrinkOutSupReg power v payReg copies)
+  let widths ← batchRegs (step.shrinkOutHalfReg v supply)
+  let offsets ← batchRegs fun s : Fin (out + out) =>
+    .sum (List.ofFn fun i : Fin s.val => widths (Fin.castLE s.isLt.le i))
+  return ShrinkOutRegs.mk widths offsets
 
 /-- `emitShrinkOutRegs` only appends to the program. -/
 theorem emitShrinkOutRegs_prefix :
-    prog <+: (step.emitShrinkOutRegs res power v inReg payReg prog).prog :=
-  (((((emitFinRegs_prefix ..).trans (emitFinRegs_prefix ..)).trans
-    (emitFinRegs_prefix ..)).trans (emitFinRegs_prefix ..)).trans
-    (emitFinRegs_prefix ..)).trans (emitFinRegs_prefix ..)
+    prog <+: (step.emitShrinkOutRegs res power v inReg payReg prog).prog := by
+  simp only [emitShrinkOutRegs, buildRegs_batch, buildRegs_pure, emitFinRegs, List.append_assoc]
+  exact List.prefix_append ..
 
 /-- `emitShrinkOutRegs` appends `shrinkOutRegCount out` registers. -/
 theorem emitShrinkOutRegs_length :
     (step.emitShrinkOutRegs res power v inReg payReg prog).prog.length =
       prog.length + shrinkOutRegCount out := by
-  unfold emitShrinkOutRegs shrinkOutRegCount; simp only [emitFinRegs_length]; ring
+  simp only [emitShrinkOutRegs, buildRegs_batch, buildRegs_pure, emitFinRegs_length,
+    shrinkOutRegCount]
+  ring
 
 /-- The instructions of `emitShrinkOutRegs` are bounded, and so are its width and offset
 registers. -/
@@ -172,24 +173,18 @@ theorem emitShrinkOutRegs_bounded {M L B_bits : ℕ}
     let outR := step.emitShrinkOutRegs res power v inReg payReg prog
     (∀ g ∈ outR.prog, g.Bounded M L B_bits) ∧
     (∀ s, outR.outHalfW s ≤ M) ∧ (∀ s, outR.recvOff s ≤ M) := by
-  unfold emitShrinkOutRegs
-  extract_lets r1 r2 r3 r4 r5 r6
-  have hl : r6.2.length ≤ M :=
-    (step.emitShrinkOutRegs_length res power v inReg payReg prog).trans_le (le_of_max_le_left hM)
-  obtain ⟨hl, h6_le⟩ := emitFinRegs_le_of_length_le hl
-  obtain ⟨hl, h5_le⟩ := emitFinRegs_le_of_length_le hl
-  obtain ⟨hl, h4_le⟩ := emitFinRegs_le_of_length_le hl
-  obtain ⟨hl, h3_le⟩ := emitFinRegs_le_of_length_le hl
-  obtain ⟨hl, h2_le⟩ := emitFinRegs_le_of_length_le hl
-  obtain ⟨-, h1_le⟩ := emitFinRegs_le_of_length_le hl
   simp only [max_le_iff] at hM
   obtain ⟨hlen, hpr, hpow⟩ := hM
   have hout : out ≤ M := by unfold shrinkOutRegCount at hlen; omega
   have htwo := two_le_quarter j
-  refine ⟨emitFinRegs_bounded _ _ ?_ (fun s =>
-    .sum_ofFn (by have := s.isLt; omega) fun _ => h5_le _), h5_le, h6_le⟩
-  iterate 5 refine emitFinRegs_bounded _ _ ?_ ?_
-  · exact hp
+  have hcap := (step.emitShrinkOutRegs_length res power v inReg payReg prog).trans_le
+    (hlen.trans (Nat.le_succ _))
+  refine (show RegCheck M L B_bits _ _ from ?_) hcap
+  simp only [emitShrinkOutRegs, buildRegs_batch, buildRegs_pure]
+  refine .batch fun off => .batch fun width => .batch fun sup => .batch fun cop =>
+    .batch fun dem => .batch fun tot => fun _ =>
+    ⟨hp, ?_, ?_, ?_, ?_, ?_, fun s => .sum_ofFn (by have := s.isLt; omega) fun _ => width _,
+      width, off⟩
   all_goals
     intro s
     simp only [shrinkOutAbTotReg, shrinkOutDemAbReg, shrinkOutCopReg,
@@ -199,13 +194,13 @@ theorem emitShrinkOutRegs_bounded {M L B_bits : ℕ}
     case inr => exact Nat.zero_le _
     have hq := three_mul_quarter_le_out idx.pos
   · exact .sum_ofFn (by omega) (hab s e m idx hs)
-  · exact ⟨h1_le s, by omega,
+  · exact ⟨tot s, by omega,
       ((relativeBundleOrder step.geometry).motifOrder.symm m).2.isLt.le.trans (by omega)⟩
   · exact ⟨by simp only [List.length_cons, List.length_nil]; omega,
-      by simpa [hcd s e m idx hs] using h2_le s, hpr⟩
-  · exact ⟨h3_le s, hpow, hpay s e m idx hs⟩
+      by simpa [hcd s e m idx hs] using dem s, hpr⟩
+  · exact ⟨cop s, hpow, hpay s e m idx hs⟩
   · have hkc := (keptCount_le_out (d := 2 ^ j) out step.layout e).trans hout
-    exact ⟨h4_le s, hkc, idx.isLt.le.trans hkc⟩
+    exact ⟨sup s, hkc, idx.isLt.le.trans hkc⟩
 
 end OutRegs
 
@@ -351,7 +346,7 @@ theorem emitShrinkOutRegs_sound {K : Type*} [CommSemiring K] (S : ShrinkGrid K) 
     ∀ s, RegHolds bound halo outR.prog (outR.recvOff s)
       (Packing.offset (levelRecWidth B v (step.outputNumbering.network term.network).width) id
         s) := by
-  unfold emitShrinkOutRegs
+  simp (config := { zeta := false }) only [emitShrinkOutRegs, buildRegs_batch, buildRegs_pure]
   extract_lets r1 r2 r3 r4 r5 r6
   have hwidth (s : Fin (out + out)) :
       RegHolds bound halo r5.2 (r5.1 s)
@@ -383,70 +378,6 @@ structure ShrinkMapDirRegs (mc : ℕ) where
   /-- The program after the registers. -/
   prog : List CompactReg
 
-/-- Emit, for each motif `motif k`, the offset of its piece in the balanced split of the AB total
-in register `abTot k` into `3 * quarter (2 ^ j)` blocks. The block sizes come first and are not
-returned. -/
-private def emitShrinkAbOffRegs {c : ℕ} (motif : Fin c → step.geometry.Motif) (abTot : Fin c → ℕ)
-    (prog : List CompactReg) : (Fin c → ℕ) × List CompactReg :=
-  let r1 := emitFinRegs (fun kt : Fin (c * (3 * quarter (2 ^ j))) =>
-    let p := finProdFinEquiv.symm kt
-    .balanced (abTot p.1) (3 * quarter (2 ^ j)) p.2.val) prog
-  emitFinRegs (fun k : Fin c =>
-    let piece := ((relativeBundleOrder step.geometry).motifOrder.symm (motif k)).2
-    .sum (List.ofFn fun t : Fin piece.val =>
-      r1.1 (finProdFinEquiv (k, Fin.castLE piece.isLt.le t)))) r1.2
-
-private theorem emitShrinkAbOffRegs_length {c : ℕ} (motif : Fin c → step.geometry.Motif)
-    (abTot : Fin c → ℕ) (prog : List CompactReg) :
-    (step.emitShrinkAbOffRegs motif abTot prog).2.length =
-      prog.length + c * (3 * quarter (2 ^ j)) + c := by
-  simp only [emitShrinkAbOffRegs, emitFinRegs_length]
-
-private theorem emitShrinkAbOffRegs_bounded {c M L B_bits : ℕ}
-    (motif : Fin c → step.geometry.Motif) (abTot : Fin c → ℕ) {prog : List CompactReg}
-    (hp : ∀ g ∈ prog, g.Bounded M L B_bits) (htot : ∀ k, abTot k ≤ M)
-    (hL : 3 * quarter (2 ^ j) - 1 ≤ L)
-    (hM : prog.length + c * (3 * quarter (2 ^ j)) + c ≤ M) :
-    (∀ g ∈ (step.emitShrinkAbOffRegs motif abTot prog).2, g.Bounded M L B_bits) ∧
-    ∀ k, (step.emitShrinkAbOffRegs motif abTot prog).1 k ≤ M := by
-  have hl := (step.emitShrinkAbOffRegs_length motif abTot prog).trans_le hM
-  unfold emitShrinkAbOffRegs at hl ⊢
-  obtain ⟨hl, h2_le⟩ := emitFinRegs_le_of_length_le hl
-  obtain ⟨-, h1_le⟩ := emitFinRegs_le_of_length_le hl
-  -- A block index exists only when `c ≥ 1`, and then `c * (3 * quarter (2 ^ j))` covers it.
-  have hq (kt : Fin (c * (3 * quarter (2 ^ j)))) : 3 * quarter (2 ^ j) ≤ M := by
-    have := Nat.le_mul_of_pos_left (3 * quarter (2 ^ j)) (finProdFinEquiv.symm kt).1.pos
-    omega
-  refine ⟨emitFinRegs_bounded _ _ (emitFinRegs_bounded _ _ hp fun kt => ⟨htot _, hq kt,
-    (finProdFinEquiv.symm kt).2.isLt.le.trans (hq kt)⟩) fun k => .sum_ofFn ?_ fun _ => h1_le _,
-    h2_le⟩
-  have := ((relativeBundleOrder step.geometry).motifOrder.symm (motif k)).2.isLt
-  omega
-
-private theorem emitShrinkAbOffRegs_sound {c : ℕ} (motif : Fin c → step.geometry.Motif)
-    (abTot tot : Fin c → ℕ) {bound : ℕ} {halo : List Bool} {prog : List CompactReg}
-    (htot : ∀ k, RegHolds bound halo prog (abTot k) (tot k)) (k : Fin c) :
-    RegHolds bound halo (step.emitShrinkAbOffRegs motif abTot prog).2
-      ((step.emitShrinkAbOffRegs motif abTot prog).1 k)
-      (Packing.offset (balancedBlockSize (tot k) (3 * quarter (2 ^ j))) id
-        ((relativeBundleOrder step.geometry).motifOrder.symm (motif k)).2) := by
-  unfold emitShrinkAbOffRegs
-  extract_lets r1
-  have hr1 (kt) : RegHolds bound halo r1.2 (r1.1 kt) (balancedBlockSize
-      (tot (finProdFinEquiv.symm kt).1) (3 * quarter (2 ^ j)) (finProdFinEquiv.symm kt).2) :=
-    RegHolds.emitFinRegs_balanced (fun kt => htot (finProdFinEquiv.symm kt).1) kt
-  refine RegHolds.of_emitFinRegs _ (fun k => Packing.offset
-      (balancedBlockSize (tot k) (3 * quarter (2 ^ j))) id
-      ((relativeBundleOrder step.geometry).motifOrder.symm (motif k)).2) (fun k' _ hrs => ?_)
-    (fun k => (Nat.le_add_right ..).trans ((Packing.pieceOffset_add_le _ _).trans
-      (htot k).le_bound)) k
-  dsimp only
-  rw [Packing.offset_id_eq_sum]
-  refine CompactReg.evalRaw_sum_ofFn fun t => ?_
-  have h := hr1 (finProdFinEquiv (k', Fin.castLE
-    ((relativeBundleOrder step.geometry).motifOrder.symm (motif k')).2.isLt.le t))
-  rw [hrs _ h.1, h.2, Equiv.symm_apply_apply]
-
 /-- The number of registers `emitShrinkMapDirRegs` appends: the motif batch, the two directions,
 the balanced blocks of the AB totals and the AB piece offsets. -/
 @[expose] def shrinkMapDirRegCount (mc j : ℕ) : ℕ :=
@@ -462,11 +393,18 @@ and the offset of its AB piece. The AB totals, from `emitMotifBatch`, and the ba
 they split into are not returned. -/
 def emitShrinkMapDirRegs : ShrinkMapDirRegs mc :=
   let b := step.emitMotifBatch res power motif inReg prog
-  let r1 := emitFinRegs (fun k : Fin mc => .gridDir (b.demAb k) (b.cop k) power) b.prog
-  let r2 := emitFinRegs (fun k : Fin mc =>
-    .gridDir (inReg (step.motifArc (motif k))) (b.cop k) power) r1.2
-  let ab := step.emitShrinkAbOffRegs motif b.abTot r2.2
-  ⟨b.demAb, b.cop, r1.1, r2.1, ab.1, ab.2⟩
+  buildRegs b.prog do
+    let dirAb ← batchRegs fun k : Fin mc => .gridDir (b.demAb k) (b.cop k) power
+    let dirCd ← batchRegs fun k : Fin mc =>
+      .gridDir (inReg (step.motifArc (motif k))) (b.cop k) power
+    let sizes ← batchRegs fun kt : Fin (mc * (3 * quarter (2 ^ j))) =>
+      let p := finProdFinEquiv.symm kt
+      .balanced (b.abTot p.1) (3 * quarter (2 ^ j)) p.2.val
+    let offsets ← batchRegs fun k : Fin mc =>
+      let piece := ((relativeBundleOrder step.geometry).motifOrder.symm (motif k)).2
+      .sum (List.ofFn fun t : Fin piece.val =>
+        sizes (finProdFinEquiv (k, Fin.castLE piece.isLt.le t)))
+    return ShrinkMapDirRegs.mk b.demAb b.cop dirAb dirCd offsets
 
 /-- `emitShrinkMapDirRegs` only appends to the program. -/
 theorem emitShrinkMapDirRegs_prefix :
@@ -478,8 +416,8 @@ theorem emitShrinkMapDirRegs_prefix :
 theorem emitShrinkMapDirRegs_length :
     (step.emitShrinkMapDirRegs res power motif inReg prog).prog.length =
       prog.length + shrinkMapDirRegCount mc j := by
-  simp only [emitShrinkMapDirRegs, emitShrinkAbOffRegs, shrinkMapDirRegCount, emitFinRegs_length,
-    step.emitMotifBatch_length]
+  simp only [emitShrinkMapDirRegs, buildRegs_batch, buildRegs_pure, shrinkMapDirRegCount,
+    emitFinRegs_length, step.emitMotifBatch_length]
   ring
 
 /-- The instructions of `emitShrinkMapDirRegs` are bounded, and so are all its registers. -/
@@ -499,27 +437,24 @@ theorem emitShrinkMapDirRegs_bounded {M L B_bits : ℕ}
       (by rw [step.emitShrinkMapDirRegs_length]; simp [shrinkMapDirRegCount])
     exact ⟨fun g hg => hp g (hd ▸ hg), finZeroElim, finZeroElim, finZeroElim, finZeroElim,
       finZeroElim⟩
-  unfold emitShrinkMapDirRegs
-  extract_lets b r1 r2 ab
-  have hfinal : ab.2.length ≤ M :=
-    (step.emitShrinkMapDirRegs_length res power motif inReg prog).trans_le (le_of_max_le_left hM)
-  have hlen : r2.2.length ≤ M := (emitFinRegs_prefix ..).length_le.trans
-    ((emitFinRegs_prefix ..).length_le.trans hfinal)
-  obtain ⟨hprev, h2_le⟩ := emitFinRegs_le_of_length_le hlen
-  obtain ⟨hb, h1_le⟩ := emitFinRegs_le_of_length_le hprev
   simp only [max_le_iff] at hM
   obtain ⟨hlen, hpr, hpow⟩ := hM
+  have hcap := (step.emitShrinkMapDirRegs_length res power motif inReg prog).trans_le
+    (hlen.trans (Nat.le_succ _))
+  unfold shrinkMapDirRegCount at hlen
   have hq : 3 * quarter (2 ^ j) ≤ M := by
     have := Nat.le_mul_of_pos_left (3 * quarter (2 ^ j)) hmc
-    unfold shrinkMapDirRegCount at hlen
     omega
   obtain ⟨hpB, htot, hdem, hcop⟩ := step.emitMotifBatch_bounded res power motif inReg prog hp hab
-    hcd (by omega) (max_le ((step.emitMotifBatch_length ..).symm.trans_le hb) (max_le hq hpr))
-  have habB := step.emitShrinkAbOffRegs_bounded motif b.abTot (prog := r2.2)
-    (emitFinRegs_bounded _ _ (emitFinRegs_bounded _ _ hpB fun k => ⟨hdem k, hcop k, hpow⟩)
-      fun k => ⟨hcd k, hcop k, hpow⟩) htot hL
-    ((step.emitShrinkAbOffRegs_length ..).symm.trans_le hfinal)
-  exact ⟨habB.1, hdem, hcop, h1_le, h2_le, habB.2⟩
+    hcd (by omega) (max_le (by omega) (max_le hq hpr))
+  refine (show RegCheck M L B_bits _ _ from ?_) hcap
+  simp only [emitShrinkMapDirRegs, buildRegs_batch, buildRegs_pure]
+  refine .batch fun offsets => .batch fun sizes => .batch fun cd => .batch fun ab =>
+    fun _ => ⟨hpB, fun k => ⟨hdem k, hcop k, hpow⟩, fun k => ⟨hcd k, hcop k, hpow⟩,
+      fun kt => ⟨htot _, hq, (finProdFinEquiv.symm kt).2.isLt.le.trans hq⟩,
+      fun k => .sum_ofFn ?_ fun _ => sizes _, hdem, hcop, ab, cd, offsets⟩
+  have := ((relativeBundleOrder step.geometry).motifOrder.symm (motif k)).2.isLt
+  omega
 
 end MapDirRegs
 
@@ -557,8 +492,8 @@ theorem emitShrinkMapDirRegs_sound {K : Type*} (res power : ℕ) (N : A.Network 
   have hbS := step.emitMotifBatch_sound res power N motif inReg hinAb hinCd hbd
   have hsize (k) := step.motifBounds res power N (motif k) (fun i => (hinAb k i).2) (hinCd k).2
   rw [max_le_iff] at hbd
-  unfold emitShrinkMapDirRegs
-  extract_lets b r1 r2 ab
+  simp (config := { zeta := false }) only [emitShrinkMapDirRegs, buildRegs_batch, buildRegs_pure]
+  extract_lets b r1 r2 sizes offsets
   have hr1 := RegHolds.emitFinRegs_gridDir hbS.2.1 hbS.2.2 (p := power) (fun k =>
     Nat.succ_le_succ ((Nat.div_le_self _ _).trans (hsize k).ab) |>.trans hbd.2)
   have hcd (k) : RegHolds bound halo r1.2 (inReg (step.motifArc (motif k)))
@@ -569,11 +504,22 @@ theorem emitShrinkMapDirRegs_sound {K : Type*} (res power : ℕ) (N : A.Network 
     (p := power) (fun k => Nat.succ_le_succ ((Nat.div_le_self _ _).trans
       ((step.demandAt_cd_eq N (motif k)).trans_le (hinCd k).2)) |>.trans hbd.2)
   have hb2 : b.prog <+: r2.2 := (emitFinRegs_prefix ..).trans (emitFinRegs_prefix ..)
-  have hab := step.emitShrinkAbOffRegs_sound motif b.abTot _ (prog := r2.2)
-    fun k => (hbS.1 k).mono hb2
-  have h2ab : r2.2 <+: ab.2 := (emitFinRegs_prefix ..).trans (emitFinRegs_prefix ..)
-  exact ⟨fun k => (hbS.2.1 k).mono (hb2.trans h2ab), fun k => (hbS.2.2 k).mono (hb2.trans h2ab),
-    fun k => (hr1 k).mono ((emitFinRegs_prefix ..).trans h2ab), fun k => (hr2 k).mono h2ab, hab⟩
+  have h2ab : r2.2 <+: offsets.2 := (emitFinRegs_prefix ..).trans (emitFinRegs_prefix ..)
+  refine ⟨fun k => (hbS.2.1 k).mono (hb2.trans h2ab), fun k => (hbS.2.2 k).mono (hb2.trans h2ab),
+    fun k => (hr1 k).mono ((emitFinRegs_prefix ..).trans h2ab), fun k => (hr2 k).mono h2ab, ?_⟩
+  have hs (kt : Fin (mc * (3 * quarter (2 ^ j)))) :=
+    RegHolds.emitFinRegs_balanced (fun kt => (hbS.1 (finProdFinEquiv.symm kt).1).mono hb2)
+      (p := fun _ => 3 * quarter (2 ^ j)) (idx := fun kt => (finProdFinEquiv.symm kt).2.val) kt
+  refine RegHolds.of_emitFinRegs _ _ (fun k _ hrs => ?_)
+    (fun k => (Nat.le_add_right ..).trans ((Packing.pieceOffset_add_le _ _).trans
+      (hbS.1 k).le_bound))
+  dsimp only
+  rw [Packing.offset_id_eq_sum]
+  refine CompactReg.evalRaw_sum_ofFn fun t => ?_
+  have h := hs (finProdFinEquiv (k, Fin.castLE
+    ((relativeBundleOrder step.geometry).motifOrder.symm (motif k)).2.isLt.le t))
+  rw [hrs _ h.1, h.2, Equiv.symm_apply_apply]
+  rfl
 
 end Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.ShrinkVertexStep
 

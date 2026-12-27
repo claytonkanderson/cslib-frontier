@@ -35,9 +35,26 @@ packed width and its piece.
 
 public section
 
-namespace Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.ShrinkVertexStep
+namespace Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane
 
 open Recipe Geometry SixPartyLayout
+
+/-- A width computation returns a valid register and appends at most five instructions.
+The longest case emits the three motif instructions, the supply width and its piece. -/
+structure WidthEmission (prog : List CompactReg) (out : ℕ × List CompactReg) : Prop where
+  /-- Earlier register values survive. -/
+  isPrefix : prog <+: out.2
+  /-- The returned register is allocated. -/
+  index_lt : out.1 < out.2.length
+  /-- The uniform budget for a width, including padding and empty histories. -/
+  length_le : out.2.length ≤ prog.length + 5
+
+/-- A single emission fits the width budget. -/
+theorem WidthEmission.single (prog : List CompactReg) (reg : CompactReg) :
+    WidthEmission prog (emitReg prog reg) :=
+  ⟨emitReg_prefix .., emitReg_lt .., by simp [emitReg]⟩
+
+namespace ShrinkVertexStep
 
 variable {n j r out : ℕ} {A : Level n (2 ^ j) (shrinkBits j r)}
   {B : Level (n * 2 ^ tagBits (2 ^ j)) out r} (step : ShrinkVertexStep A B)
@@ -61,28 +78,15 @@ def emitArcWidth : ℕ × List CompactReg :=
     let rSup := emitReg b.prog (.linear (b.cop 0) power (payReg m e))
     emitReg rSup.2 (.balanced rSup.1 (keptCount (2 ^ j) out step.layout e) idx.val)
 
-/-- `emitArcWidth` only appends to the program. -/
-theorem emitArcWidth_prefix :
-    prog <+: (step.emitArcWidth res power arc inReg payReg prog).2 := by
+/-- Both padding and retained supply wires fit the width-emission budget. -/
+theorem emitArcWidth_spec :
+    WidthEmission prog (step.emitArcWidth res power arc inReg payReg prog) := by
   unfold emitArcWidth
   split
-  · exact emitReg_prefix ..
-  · exact ((step.emitMotifBatch_prefix ..).trans (emitReg_prefix ..)).trans (emitReg_prefix ..)
-
-/-- The register returned by `emitArcWidth` is in bounds. -/
-theorem emitArcWidth_lt :
-    (step.emitArcWidth res power arc inReg payReg prog).1 <
-      (step.emitArcWidth res power arc inReg payReg prog).2.length := by
-  unfold emitArcWidth
-  split <;> exact emitReg_lt ..
-
-/-- `emitArcWidth` appends at most five registers. -/
-theorem emitArcWidth_length_le :
-    (step.emitArcWidth res power arc inReg payReg prog).2.length ≤ prog.length + 5 := by
-  unfold emitArcWidth
-  split
-  · simp [emitReg]
-  · simp only [emitReg, List.length_append, List.length_singleton, step.emitMotifBatch_length]
+  · exact .single ..
+  · refine ⟨((step.emitMotifBatch_prefix ..).trans (emitReg_prefix ..)).trans (emitReg_prefix ..),
+      emitReg_lt .., ?_⟩
+    simp only [emitReg, List.length_append, List.length_singleton, step.emitMotifBatch_length]
     omega
 
 /-- The instructions of `emitArcWidth` are bounded. The premises on registers and on `keptCount`
@@ -166,6 +170,8 @@ theorem emitArcWidth_sound {K : Type*} [CommSemiring K] (S : ShrinkGrid K) (N : 
     rw [hval] at hlin
     exact RegHolds.emitReg_balanced hlin
 
-end Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane.ShrinkVertexStep
+end ShrinkVertexStep
+
+end Cslib.Circuits.Frontier.ShrinkPacking.BinaryLane
 
 end

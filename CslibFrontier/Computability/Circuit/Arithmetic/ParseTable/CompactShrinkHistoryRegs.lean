@@ -132,53 +132,21 @@ def emitStepWidth : {js : List ℕ} → {n : ℕ} →
   | _ :: _, _, _, _, .cons _ rest, res, power, s + 1, a, reg, prog =>
     emitStepWidth rest res power s a (reg ∘ StageQuantity.lift) prog
 
-section Emission
-
-variable (res power : ℕ)
-
-private theorem emitStepWidth_spec : ∀ {js : List ℕ} {n : ℕ}
+/-- Shrinking histories preserve the single-step width budget, even past the last step. -/
+theorem emitStepWidth_spec (res power : ℕ) : ∀ {js : List ℕ} {n : ℕ}
     {A : Level n (2 ^ js.headD port) (laneBits port suffix js)}
     {C : Level (beforeRefresh js n) (2 ^ port) (port + suffix)}
     (hist : ShrinkVertexHistory port suffix js A C) (s a : ℕ)
     (reg : StageQuantity port suffix js n → ℕ) (prog : List CompactReg),
-    let w := hist.emitStepWidth res power s a reg prog
-    prog <+: w.2 ∧ w.1 < w.2.length ∧ w.2.length ≤ prog.length + 5
-  | _, _, _, _, .nil _, _, _, _, prog =>
-    ⟨emitReg_prefix .., emitReg_lt .., by
-      change (prog ++ [CompactReg.const 0]).length ≤ _
-      simp⟩
-  | _ :: _, _, _, _, .cons step rest, 0, a, reg, prog => by
-    change prog <+: (emitHeadWidth step res power a reg prog).2 ∧
-      (emitHeadWidth step res power a reg prog).1 <
-        (emitHeadWidth step res power a reg prog).2.length ∧
-      (emitHeadWidth step res power a reg prog).2.length ≤ prog.length + 5
+    WidthEmission prog (hist.emitStepWidth res power s a reg prog)
+  | _, _, _, _, .nil _, _, _, _, _ => .single ..
+  | _ :: _, _, _, _, .cons step _, 0, a, reg, prog => by
+    change WidthEmission prog (emitHeadWidth step res power a reg prog)
     unfold emitHeadWidth
     split
-    · exact ⟨emitReg_prefix .., emitReg_lt .., by simp [emitReg]⟩
-    · exact ⟨step.emitArcWidth_prefix .., step.emitArcWidth_lt .., step.emitArcWidth_length_le ..⟩
-  | _ :: _, _, _, _, .cons _ rest, s + 1, a, _, _ => emitStepWidth_spec rest ..
-
-variable {js : List ℕ} {n : ℕ} {A : Level n (2 ^ js.headD port) (laneBits port suffix js)}
-  {C : Level (beforeRefresh js n) (2 ^ port) (port + suffix)}
-  (hist : ShrinkVertexHistory port suffix js A C) (s a : ℕ)
-  (reg : StageQuantity port suffix js n → ℕ) (prog : List CompactReg)
-
-/-- `emitStepWidth` only appends to the program. -/
-theorem emitStepWidth_prefix : prog <+: (hist.emitStepWidth res power s a reg prog).2 :=
-  (emitStepWidth_spec res power hist s a reg prog).1
-
-/-- The register returned by `emitStepWidth` is in bounds. -/
-theorem emitStepWidth_lt :
-    (hist.emitStepWidth res power s a reg prog).1 <
-      (hist.emitStepWidth res power s a reg prog).2.length :=
-  (emitStepWidth_spec res power hist s a reg prog).2.1
-
-/-- `emitStepWidth` appends at most five registers. -/
-theorem emitStepWidth_length_le :
-    (hist.emitStepWidth res power s a reg prog).2.length ≤ prog.length + 5 :=
-  (emitStepWidth_spec res power hist s a reg prog).2.2
-
-end Emission
+    · exact .single ..
+    · exact step.emitArcWidth_spec ..
+  | _ :: _, _, _, _, .cons _ rest, s + 1, _, _, _ => emitStepWidth_spec res power rest ..
 
 /-- The instructions of `emitStepWidth` are bounded. The premise on registers is only required at
 the dependencies of the width, and the premises of `ShrinkVertexStep.emitArcWidth_bounded` only at

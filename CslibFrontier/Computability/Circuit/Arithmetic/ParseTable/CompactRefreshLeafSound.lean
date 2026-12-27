@@ -191,7 +191,8 @@ theorem emitRefreshRecvRegs_sound (res power : ℕ) (midReg : Arc n (2 ^ p) (p +
       simp only [incidentArcs, Set.mem_ofPred_eq, Equiv.apply_symm_apply, Set.mem_singleton_iff]
       exact hv.imp (congrArg Prod.fst) (congrArg Prod.fst))
   have hmid_tie (a) := hmid _ (demandOrder_symm_mem_incidentArcs L (here).1 a)
-  unfold rcv emitRefreshRecvRegs
+  simp (config := { zeta := false }) only
+    [rcv, emitRefreshRecvRegs, buildRegs_batch, buildRegs_pure]
   extract_lets here' r6 r7 r8 r9 r10 r11
   have hr6 := emitRegionCopies_sound L N res power (here).1 midReg hmid_tie
     (copies_le_of_recv L N ports hn nl slots v term res power hcw hdir hrecv)

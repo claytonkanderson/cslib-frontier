@@ -69,25 +69,13 @@ variable {k n : ℕ} {L : Level n (2 ^ T.degrees.headD T.port) (T.inputLanes r k
   (history : VertexIteration T r k L F) (N : L.Network K)
   (x : Fin (T.outputBases k n) × BitString r) (qMap : T.HaloQuantity r k n → ℕ)
 
-private theorem VertexIteration.emitDepartureArc_spec (d : Fin (2 ^ T.degrees.headD T.port))
+/-- The departure width is either a single constant or a final stage width. -/
+theorem VertexIteration.emitDepartureArc_spec (d : Fin (2 ^ T.degrees.headD T.port))
     (prog : List CompactReg) :
-    let out := history.emitDepartureArc e N x qMap d prog
-    prog <+: out.2 ∧ out.1 < out.2.length ∧ out.2.length ≤ prog.length + 5 := by
+    WidthEmission prog (history.emitDepartureArc e N x qMap d prog) := by
   cases history with
-  | nil => exact ⟨emitReg_prefix .., emitReg_lt .., by simp [emitDepartureArc, emitReg]⟩
-  | cons => exact ⟨emitPosWidth_prefix .., emitPosWidth_lt .., emitPosWidth_length_le ..⟩
-
-/-- `emitDepartureArc` only appends to the program. -/
-theorem VertexIteration.emitDepartureArc_prefix (d : Fin (2 ^ T.degrees.headD T.port))
-    (prog : List CompactReg) : prog <+: (history.emitDepartureArc e N x qMap d prog).2 :=
-  (history.emitDepartureArc_spec e N x qMap d prog).1
-
-/-- The register returned by `emitDepartureArc` is in bounds. -/
-theorem VertexIteration.emitDepartureArc_lt (d : Fin (2 ^ T.degrees.headD T.port))
-    (prog : List CompactReg) :
-    (history.emitDepartureArc e N x qMap d prog).1 <
-      (history.emitDepartureArc e N x qMap d prog).2.length :=
-  (history.emitDepartureArc_spec e N x qMap d prog).2.1
+  | nil => exact .single ..
+  | cons => exact emitPosWidth_spec ..
 
 /-- Emit the departure widths of the ports `ds` in order, returning the extended program and the
 register of each width. -/
@@ -111,31 +99,25 @@ theorem VertexIteration.emitDepartureArcs_cons (d : Fin (2 ^ T.degrees.headD T.p
   exact List.foldl_hom (fun a : List CompactReg × List ℕ => (a.1, head.1 :: a.2))
     (init := (head.2, [])) (fun _ _ => rfl)
 
-/-- `emitDepartureArcs` returns one register per port. -/
-theorem VertexIteration.length_emitDepartureArcs_snd :
-    ∀ (ds : List (Fin (2 ^ T.degrees.headD T.port))) (prog : List CompactReg),
-      (history.emitDepartureArcs e N x qMap ds prog).2.length = ds.length
-  | [], _ => rfl
-  | d :: ds, prog => by
-    rw [emitDepartureArcs_cons, List.length_cons]
-    exact congrArg Nat.succ (length_emitDepartureArcs_snd ds _)
-
 private theorem VertexIteration.emitDepartureArcs_spec
     (ds : List (Fin (2 ^ T.degrees.headD T.port))) (prog : List CompactReg) :
     let out := history.emitDepartureArcs e N x qMap ds prog
     prog <+: out.1 ∧ out.1.length ≤ prog.length + 5 * ds.length ∧ out.2.length = ds.length := by
-  suffices h : prog <+: (history.emitDepartureArcs e N x qMap ds prog).1 ∧
-      (history.emitDepartureArcs e N x qMap ds prog).1.length ≤ prog.length + 5 * ds.length from
-    ⟨h.1, h.2, history.length_emitDepartureArcs_snd e N x qMap ds prog⟩
   induction ds generalizing prog with
-  | nil => exact ⟨List.prefix_refl _, le_rfl⟩
+  | nil => exact ⟨List.prefix_refl _, le_rfl, rfl⟩
   | cons d ds ih =>
     rw [emitDepartureArcs_cons]
     obtain ⟨head, _, added⟩ := history.emitDepartureArc_spec e N x qMap d prog
-    obtain ⟨tail, size⟩ := ih (history.emitDepartureArc e N x qMap d prog).2
-    refine ⟨head.trans tail, size.trans ?_⟩
+    obtain ⟨tail, size, count⟩ := ih (history.emitDepartureArc e N x qMap d prog).2
+    refine ⟨head.trans tail, size.trans ?_, congrArg Nat.succ count⟩
     rw [List.length_cons]
     omega
+
+/-- `emitDepartureArcs` returns one register per port. -/
+theorem VertexIteration.length_emitDepartureArcs_snd
+    (ds : List (Fin (2 ^ T.degrees.headD T.port))) (prog : List CompactReg) :
+    (history.emitDepartureArcs e N x qMap ds prog).2.length = ds.length :=
+  (history.emitDepartureArcs_spec e N x qMap ds prog).2.2
 
 /-- `emitDepartureArcs` only appends to the program. -/
 theorem VertexIteration.emitDepartureArcs_prefix (ds : List (Fin (2 ^ T.degrees.headD T.port)))
@@ -237,7 +219,7 @@ private theorem VertexIteration.emitDepartureArcs_sound :
     rintro (_ | i) hi
     · exact (emitDepartureArc_sound e sel x hwidth hq d hp).mono tail
     · exact emitDepartureArcs_sound ds head.2
-        (hp.trans (history.emitDepartureArc_prefix e N x qMap d p)) i
+        (hp.trans (history.emitDepartureArc_spec e N x qMap d p).isPrefix) i
         (Nat.lt_of_succ_lt_succ hi)
 
 include hwidth hq in
