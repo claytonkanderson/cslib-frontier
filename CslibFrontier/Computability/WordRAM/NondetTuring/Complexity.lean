@@ -47,7 +47,7 @@ private abbrev TMPoly {α β : Type*} (f : α → β) (encA : α ↪ List Bool) 
     Prop := MultiTapeTM.ComputableInPolyTime f encA encB
 
 private theorem core_checkMemSorted :
-    ∃ dc, ∀ {D Kev : ℕ}, 2 ≤ D → 1 ≤ Kev →
+    ∃ dc, ∀ {D Kev : ℕ}, 2 ≤ D →
       ∀ {evFn : CoreIn → List MemEvent}, CoreComp evFn (encList encMemEvent) D →
       (∀ qc, (evFn qc).length ≤ 4 * coreN qc) →
       (∀ qc, ∀ e ∈ evFn qc, (encMemEvent e).length ≤ Kev * coreW qc) →
@@ -68,7 +68,7 @@ private theorem core_checkMemSorted :
       (encMemScanState_mk_polyTime (bool_and' hok (decide_eq' hev' hcur)) (const true) hea hcur)
   obtain ⟨dc, hfold⟩ := core_foldl_finish (fun q : MemScanState × MemEvent => memScanNext q.1 q.2)
     MemScanState.ok hstep (encMemScanState_ok_polyTime MultiTapeTM.ComputableInPolyTime.id')
-  refine ⟨dc, fun {D Kev} hD _ {evFn} hev hlen hmax => ?_⟩
+  refine ⟨dc, fun {D Kev} hD {evFn} hev hlen hmax => ?_⟩
   have h := hfold (cN := 5) (K := 4 * Kev + 32) hD
     (core_const (⟨true, false, 0, 0⟩ : MemScanState) hD) hev
     (fun qc => by have := hlen qc; dsimp only [coreN] at this ⊢; omega)
@@ -289,7 +289,7 @@ private theorem core_sortAndCheck_inO {D1 : ℕ} (hD1 : 2 ≤ D1) :
   obtain ⟨dc, hchkAll⟩ := core_checkMemSorted
   refine ⟨max (max Dr du) dc, hD1_Dr.trans ((le_max_left Dr du).trans (le_max_left _ _)),
     fun {Kev} hKev hbtW hw evFn hev hlen_ev hmax_ev => ?_⟩
-  have hsortedW := hmapSnd (cN := 5) (K := 3 * Kev + 3) (Nat.le_of_succ_le hDr2)
+  have hsortedW := hmapSnd (cN := 5) (K := 3 * Kev + 3)
     (hradixAll hKev hbtW hw evFn hev hlen_ev hmax_ev)
     (fun qc => by
       simp only [radixSortLSB, MultiTapeTM.length_radixStep, List.length_map]
@@ -297,7 +297,7 @@ private theorem core_sortAndCheck_inO {D1 : ℕ} (hD1 : 2 ≤ D1) :
     (fun qc _ hp => by
       rw [radixSortLSB, MultiTapeTM.mem_radixStep_iff] at hp
       exact memEventKey_pair_len_le (hmax_ev qc) hp)
-  exact hchkAll (hDr2.trans (le_max_left Dr du)) hKev
+  exact hchkAll (hDr2.trans (le_max_left Dr du))
     (hsortedW.of_enc_eq (g := fun qc => sortMemEvents (qc.1.stepBound + 1).size qc.1.w (evFn qc))
       fun _ => rfl)
     (fun qc => by

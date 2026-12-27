@@ -38,16 +38,23 @@ register_result "wordram-additive-quasilinear-ntime" where
     GurevichShelah1989 author PDF (https://web.eecs.umich.edu/~gurevich/Opera/82.pdf, 11 pp., \
     SHA-256 28091996), §1 p. 3 and §3 Theorem 2 p. 6. LNCS 363 publisher pagination and \
     paywalled RAM-model background reference CookReckhow1973 were not inspected (CookReckhow1973 \
-    credited in scope)."
+    credited in scope). Subsequent quantifier lift pulls the polylogarithmic exponent d outside \
+    all problems, register counts, and additive programs as a Lean strengthening in this \
+    deterministic Basis.additive restriction relative to GurevichShelah1989 §3 Theorem 2 (delta \
+    source check pending)."
   scope := "Fixed deterministic word-RAM programs over Basis.additive (RAMTIME .additive enc T; \
     RAM-model background: CookReckhow1973, paywalled) for arbitrary injective encodings \
-    enc : alpha -> List Bool and time-constructible T : Nat -> Nat. GurevichShelah1989 Theorem 2 \
-    establishes NQL = NNLT for random-access computers; this module formalizes the deterministic \
-    Basis.additive word-RAM-to-(NTIME ∩ coNTIME) simulation on bare multi-tape Turing machines at \
-    time (n + T n + 1) * (Nat.size (n + T n + 1) + 1) ^ d for a constant d via chronological-trace \
-    verification and LSB radix sort on (addr, time), giving an unconditional quasilinear \
-    verifier bound on all certificates (valid or malformed). Restricted to Basis.additive rather \
-    than multiplication or arbitrary word-RAM instruction sets."
+    enc : alpha -> List Bool and time-constructible T : Nat -> Nat. GurevichShelah1989 Section 3, \
+    Theorem 2 establishes NQL = NNLT for random-access computers; this module formalizes the \
+    deterministic Basis.additive word-RAM-to-(NTIME ∩ coNTIME) simulation on bare multi-tape \
+    Turing machines at time (n + T n + 1) * (Nat.size (n + T n + 1) + 1) ^ d via \
+    chronological-trace verification and LSB radix sort on (addr, time), giving an unconditional \
+    quasilinear verifier bound on all certificates (valid or malformed). As a Lean strengthening \
+    in this deterministic Basis.additive restriction relative to GurevichShelah1989 Section 3, \
+    Theorem 2, both computableInO_verifyAdditiveExec and \
+    mem_NTIME_inter_coNTIME_of_mem_RAMTIME_additive establish a single common uniform degree d \
+    independent of the problem A, register count r, and additive program p. Restricted to \
+    Basis.additive rather than multiplication or arbitrary word-RAM instruction sets."
 
 register_result "crt-doubling-sign-recovery" where
   title := "Fair-coin word-RAM path counts and CRT dyadic doubling sign recovery"

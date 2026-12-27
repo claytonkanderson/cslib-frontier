@@ -211,36 +211,14 @@ private theorem comp_const_deg {α β γ δ : Type} {enc : α ↪ List Bool}
   omega
 
 private theorem stepBound_degree :
-    ∃ ds w, MultiTapeTM.ComputableInDegree
-      (fun q : ℕ × ℕ => (q.1 + 1) * (q.2 + 1) + 1) (encProd encNat encNat) encNat ds w := by
-  refine MultiTapeTM.ComputableInPolyTime.exists_degree ?_
-  open MultiTapeTM.ComputableInPolyTime in
-  exact binary_add' (binary_mul' (binary_add' (fst encNat encNat) (const 1))
-    (binary_add' (snd encNat encNat) (const 1))) (const 1)
+    ∃ ds w, MultiTapeTM.ComputableInDegree (fun ⟨c, t⟩ => (c + 1) * (t + 1) + 1)
+      (encProd encNat encNat) encNat ds w :=
+  MultiTapeTM.ComputableInPolyTime.exists_degree (by fun_prop)
 
 private theorem widthBound_degree :
-    ∃ dw w, MultiTapeTM.ComputableInDegree
-      (fun q : ℕ × ℕ => (q.1 + 1) * (Nat.size q.2 + 1) + 2)
-      (encProd encNat encNat) encNat dw w := by
-  refine MultiTapeTM.ComputableInPolyTime.exists_degree ?_
-  open MultiTapeTM.ComputableInPolyTime in
-  exact binary_add' (binary_mul' (binary_add' (fst encNat encNat) (const 1))
-    (binary_add' (unary_to_binary.comp (binary_size.comp (snd encNat encNat))) (const 1))) (const 2)
-
-private theorem certLen_degree :
-    ∃ dcl w, MultiTapeTM.ComputableInDegree
-      (fun q : (ℕ × ℕ) × (ℕ × ℕ) =>
-        2 * q.2.2 * (2 * (2 * q.1.1 + q.1.2 * (2 * q.2.1 + 1) + 4) + 1) + 1)
-      (encProd (encProd encNat encNat) (encProd encNat encNat)) encNat dcl w := by
-  refine MultiTapeTM.ComputableInPolyTime.exists_degree ?_
-  open MultiTapeTM.ComputableInPolyTime in
-  have hp := fst (encProd encNat encNat) (encProd encNat encNat)
-  have hws := snd (encProd encNat encNat) (encProd encNat encNat)
-  have hsnap := binary_add' (binary_add' (binary_mul' (const 2) ((fst encNat encNat).comp hp))
-    (binary_mul' ((snd encNat encNat).comp hp)
-      (binary_add' (binary_mul' (const 2) ((fst encNat encNat).comp hws)) (const 1)))) (const 4)
-  exact binary_add' (binary_mul' (binary_mul' (const 2) ((snd encNat encNat).comp hws))
-    (binary_add' (binary_mul' (const 2) hsnap) (const 1))) (const 1)
+    ∃ dw w, MultiTapeTM.ComputableInDegree (fun ⟨k, n⟩ => (k + 1) * (Nat.size n + 1) + 2)
+      (encProd encNat encNat) encNat dw w :=
+  MultiTapeTM.ComputableInPolyTime.exists_degree (by fun_prop)
 
 private theorem le_mul_pow_size (n Tn D : ℕ) :
     let M := n + Tn + 1
@@ -267,7 +245,7 @@ public theorem mem_NTIME_inter_coNTIME_of_mem_RAMTIME_additive {α : Type} {enc 
         Aᶜ ∈ NTIME enc (fun n => (n + T n + 1) * (Nat.size (n + T n + 1) + 1) ^ d) := by
   obtain ⟨ds, _, hsDeg⟩ := stepBound_degree
   obtain ⟨dw, _, hwDeg⟩ := widthBound_degree
-  obtain ⟨dcl, _, hclDeg⟩ := certLen_degree
+  obtain ⟨dcl, _, hclDeg⟩ := additiveCertLen_polyTime.exists_degree
   obtain ⟨dv, hVAll⟩ := computableInO_verifyAdditiveExec
   let D := max (max dv (max ds dw)) (max dcl 2) + 2
   have hD_ge : max (max ds dw) (max dcl 2) ≤ D ∧ dv + 2 ≤ D ∧ D ≠ 0 := by
@@ -306,7 +284,8 @@ public theorem mem_NTIME_inter_coNTIME_of_mem_RAMTIME_additive {α : Type} {enc 
         C_cert * (M * L ^ D) + C_pair ^ D * (M * L ^ D) + 16 * (M * L ^ D) +
           (C_cert + C_pair ^ D + 16) := by ring
     change _ ≤ (C_cert + C_pair ^ D + 16) * (M * L ^ D + 1)
-    dsimp only [Function.comp_apply, widthB, stepB, additiveCertLen, additiveTraceSnapBound,
+    dsimp only [Function.comp_apply, widthB, stepB, additiveCertLenOfSize,
+      additiveTraceSnapBoundOfSize, additiveCertLen, additiveTraceSnapBound,
       C_cert, C_pair] at hcert_T hdcl_T hsp ⊢
     omega
   have hfits (a : α) : InputFits (widthB a) ((enc a).map Bool.toNat) :=
