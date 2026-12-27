@@ -119,13 +119,14 @@ items:
    `Hybrid.lean`, or `Realize.lean`). Check whether `adversary` is `fun _ => True` and `tester` is
    `fun _ _ _ => True`, or whether either adds restrictions (`SteadyAdversaryAdmissible`,
    `DhAdversaryAdmissible`, `JucSigAdversaryAdmissible`, `Computational.AdversaryCap`,
-   `Computational.ProtocolCap`, `PKEReplyFit`). Check whether a companion dummy-adversary witness (such as
+   `Computational.ProtocolCap`, `Computational.ExecCap`). Check whether a companion dummy-adversary witness (such as
    `dhDummyWitness_of_ddh` with `dhSource_tests_dummy`) lifts the tester restriction against
    `dummyAdversary`.
 3. **Inspect corruption behavior and inter-party isolation.** `corruptRouter` only redirects
    party-port I/O for `i ∈ C`; key exposure or Byzantine control exists only where `π κ C` or
    `F.init κ C` explicitly branches on `C` (contrast `sigProtocol` and `pkeProtocol`, where
-   corrupted key owner `0 ∈ C` neither learns `sk`/key-generation coins nor chooses `pk`, with
+   corrupted key owner `0 ∈ C` neither learns `sk`/key-generation coins nor chooses `pk`, and
+   `pkeProtocol` likewise seals encryption coins when `C = {1}`, with
    `aeProtocol`, where any nonempty `C` exposes the shared key). Because a monolithic `Protocol` is
    one `Machine`, Lean types do not stop party `i`'s handler from reading party `j`'s state; verify
    in `π` that honest parties communicate only over the modelled channel.
@@ -265,7 +266,7 @@ Lean source, docstrings, and `scripts/check_hardness_assumptions.py --list` for 
 | `foprf` | [OPRF.lean](../../CslibFrontier/Crypto/Protocols/UC/Functionality/OPRF.lean) | 2 | Ticket-counted two-party OPRF (`0` server, `1` client) with lazy evaluation table and ticket-conservation invariant (`foprf_ticket_conservation`). |
 | `fsyncSig` | [SyncSig.lean](../../CslibFrontier/Crypto/Protocols/UC/Functionality/SyncSig.lean) | `n` | Synchronous authenticated-round and ideal-PKI signature-chain hybrid functionality used by `DolevStrong`. |
 | `fvss`, `fvssHiding`, `fvssCommitted` | [VSS.lean](../../CslibFrontier/Crypto/Protocols/UC/Functionality/VSS.lean) | `n` | Single-dealer verifiable secret sharing with deal consistency, agreement, binding, validity, and deal-phase privacy. |
-| `indepCoinFunc` | [GlobalSetup.lean](../../CslibFrontier/Crypto/Protocols/UC/GlobalSetup.lean) | 1 | Separation target for `localCoinProto_realizes_indepCoinFunc` vs. `not_gRealizes_coinSetup`. |
+| `indepCoinFunc` | [GlobalSetup.lean](../../CslibFrontier/Crypto/Protocols/UC/GlobalSetup.lean) | 1 | Separation target (revealing its uniform coin on `onBackdoor`) for `localCoinProto_realizes_indepCoinFunc` vs. `not_gRealizes_coinSetup`. |
 
 ### Protocol constructions (snapshot)
 
@@ -285,7 +286,7 @@ separations, and supporting protocol infrastructure.
 | **SigmaZK** (`sigmaZKProtocol cfg` → `fzkMembership cfg.rel`) | [SigmaZK.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/SigmaZK.lean) `realizesWithin_sigmaZK`, `realizes_sigmaZK`, `realizes_sigmaZK_listRepetition`, `eval_exec_sigmaZKHonestEnv` | Call-bounded statistical only | Language membership `fzkMembership`; completeness proved separately under `sigmaZKHonestEnv`. | `SigmaZKSecurity` (statistical HVZK `δ`, 2-special soundness, atom bound `α`) in local `fcomVal`-hybrid. |
 | **CRSCommitment** (`crsCommitProtocol` → `fcom`) | [Security.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/CRSCommitment/Security.lean) `advantage_crsCommit_honestCommitter_le`, `advantage_crsCommit_dummy_le`; [Realize.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/CRSCommitment/Realize.lean) `isPPT_fixedCRSRun`, `crsCommitDummyWitness_of_ddh`, `crsCommitWitness_of_ddh`, `crsCommit_emulatesOn_admissible_of_ddh` | Profile-restricted `EmulatesOn` + concrete advantage reductions | `crsCommitSource` admits every strict-PPT `A` and requires `AdversaryCap` on `Z`; `crsCommitDummyWitness_of_ddh` + `crsCommitSource_tests_dummy` admit all strict-PPT `Z` and samplers for `dummyAdversary`. Concrete bounds: `0` (`C = {0, 1}`), `q⁻¹ + 1 / 2 ^ κ` (`C = {0}`), `DDHAdv + 7 / 2 ^ κ` (`0 ∉ C`). | `PrimeOrderGroupFamily.DDH` for polytime deterministic setup `fun n => PMF.pure (d n)` (`standard`, [assumptions.md](../programs-crypto-and-probability/assumptions.md#group-based-assumptions)), local `fcrs`, authenticated `0 → 1` channel, `sampleExp`. |
 | **UCObliviousTransfer** (`pvwOTProtocol` → `fot Bool`) | [UCObliviousTransfer.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/UCObliviousTransfer.lean) `eval_exec_pvwOT_honest_complete`, `eval_exec_pvwOT_abort_complete`, `advantage_pvwOT_dummy_sampled_le`; [Concrete.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/UCObliviousTransfer/Concrete.lean) `pvwOT_corruptSender_indistinguishableWithin`; [Realize.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/UCObliviousTransfer/Realize.lean) `isPPT_pvwDDHDistinguisherSampled`, `pvwOTDummyWitness_of_ddh`, `pvwOTWitness_of_ddh`, `pvwOT_emulatesOn_admissible_of_ddh` | Profile-restricted `EmulatesOn` + concrete advantage reductions | `pvwOTSource` admits every strict-PPT `A` and requires `AdversaryCap` on `Z`; `pvwOTDummyWitness_of_ddh` + `pvwOTSource_tests_dummy` admit all strict-PPT `Z` and samplers for `dummyAdversary`. Concrete bounds: `0` (`C = {0, 1}`), `6 / 2 ^ κ` (`C = {0}`), `DDHAdv + q⁻¹ + 25 / 2 ^ κ` (`0 ∉ C`). | `PrimeOrderGroupFamily.DDH` for polytime deterministic setup `fun n => PMF.pure (d n)` (`standard`, [assumptions.md](../programs-crypto-and-probability/assumptions.md#group-based-assumptions)) over `DecodablePrimeOrderGroupFamily`, local `fcrs`, authenticated channels, explicit abort, `sampleExp`. |
-| **UCPKE** (`pkeProtocol E` → `fpke` / `fpkeWord`) | [Defs.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/UCPKE/Defs.lean) `eval_exec_pkeProtocol_of_mem`; [Realize.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/UCPKE/Realize.lean) `witness_pkeProtocol`, `emulatesOn_pkeProtocol_admissibleTesters`, `emulatesOn_pkeProtocol_wordINDCCA2_admissibleTesters`, `emulatesOn_cramerShoup_admissibleTesters` | Profile-restricted `EmulatesOn` | `pkeSourceProfile` admits every strict-PPT `A`, all strict-PPT `Z` (`0 ∈ C`), and requires `AdversaryCap` + `PKEReplyFit` (`0 ∉ C`). Corrupted decryptor `0 ∈ C` does not learn `sk`/key-generation coins or pick `pk` (`(pk, sk)` is sealed inside `RealPKEState`). | `WordPKEScheme.Correct`, `WordPKEScheme.IsPPT`, `WordPKEScheme.LeakagePPT`, and `Encryption.INDCCA2On` (`Encryption.WordINDCCA2` for `fpkeWord`, [assumptions.md](../programs-crypto-and-probability/assumptions.md#encryption); DDH + collision-resistant hash for multiplicative Cramer–Shoup). |
+| **UCPKE** (`pkeProtocol E` → `fpke` / `fpkeWord`) | [Defs.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/UCPKE/Defs.lean) `eval_exec_pkeProtocol_of_mem`; [Certificates.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/UCPKE/Certificates.lean) `pkeProtocol_isPPT`, `fpke_isPPT`; [Realize.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/UCPKE/Realize.lean) `witness_pkeProtocol`, `witness_pkeProtocol_wordINDCCA2`, `witness_cramerShoup`, `emulatesOn_pkeProtocol_admissibleTesters`, `emulatesOn_pkeProtocol_wordINDCCA2_admissibleTesters`, `emulatesOn_cramerShoup_admissibleTesters`, `boundedEmulation_pkeProtocol_of_outputBounded`, `boundedEmulation_cramerShoup` | Profile-restricted `EmulatesOn` + `BoundedEmulation` (`OutputBounded`) | `pkeSourceProfile` admits every strict-PPT `A`, all strict-PPT `Z` (`0 ∈ C`), and requires simulator-independent source-side `ExecCap` (`AdversaryCap` + `ProtocolCap` on `pkeProtocol E`) when `0 ∉ C`. Generic `emulatesOn_*` targets uncapped `pkeTargetProfile` (`#10521`, not excluding self-echo simulators on `C = {1}`/`{0}` or supplying `Witness.isPPT_ideal_exec`), while `boundedEmulation_*` targets matched `Profile.execCut` profiles (`pkeSourceProfile_tests_dummy_cramerShoup` admits all strict-PPT `Z` with `dummyAdversary`). Sealed-coin black-box port corruption applies for both `0 ∈ C` (`sk`/coins sealed, honest `pk`) and `C = {1}` (encryption coins sealed; `fpke` masks/records under registered `pk`). | `WordPKEScheme.Correct`, `WordPKEScheme.IsPPT`, `WordPKEScheme.LeakagePPT`, `WordPKEScheme.OutputBounded` (for `BoundedEmulation`), and `Encryption.INDCCA2On` (`Encryption.WordINDCCA2` for `fpkeWord`, [assumptions.md](../programs-crypto-and-probability/assumptions.md#encryption); DDH + collision-resistant hash for multiplicative Cramer-Shoup). |
 | **UCSymmetricAE** (`aeProtocol E` → `faeFixedLen`) | [ProtocolPPT.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/UCSymmetricAE/ProtocolPPT.lean) `fae_isPPT`, `aeProtocol_isPPT`; [UCSymmetricAE.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/UCSymmetricAE.lean) `eval_exec_aeProtocol_of_nonempty`, `advantage_uc_ae_eq_realIdealAE`, `witness_aeProtocol`, `emulatesOn_aeProtocol`, `emulatesOn_prfEncryptThenMAC` | Profile-restricted `EmulatesOn` (tight `1:1` honest reduction; `0` error for nonempty `C`) | `aeSourceProfile` admits every strict-PPT `A`, all strict-PPT `Z` (`C.Nonempty`), and requires `AdversaryCap` (`C = ∅`). Single-session, `κ`-bit plaintexts, pre-shared key exposed on nonempty `C`. | `SymmetricCipher.RealIdealAE` (`standard`, [assumptions.md](../programs-crypto-and-probability/assumptions.md#encryption)); PRF for `prfEncryptThenMAC`. |
 | **DolevStrong** (`dsProtocol n sender t M` → `fbc n sender M`) | [Realize.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/DolevStrong/Realize.lean) `realizesWithin_dolevStrong`, `realizes_dolevStrong`; [Concrete.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/DolevStrong/Concrete.lean) `ds_indistinguishableWithin` | Call-bounded statistical (`0` error) + concrete bounds | Synchronous `t + 1`-round broadcast with `C.card ≤ t` (or `C = univ`); no `EmulatesOn`. | Ideal `fsyncSig` PKI/round hybrid. |
 | **HelperOT** (`helperOTProtocol M` → `HelperOT.fot M`) | [HelperOT.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/HelperOT.lean) `realizes_helperOT_of_helperHonest`, `helperOT_not_realizes_corruptHelper`, `not_realizes_helperOT`; [Concrete.lean](../../CslibFrontier/Crypto/Protocols/UC/Constructions/HelperOT/Concrete.lean) | Call-bounded statistical (`0` error when `2 ∉ C`) + corrupt-helper impossibility | 3-party helper-assisted OT; exact realization for honest helper (`2 ∉ C`), impossibility (`advantage ≥ 1 / 2`) for `C = {2}`. | None (honest helper `2 ∉ C`). |
@@ -313,10 +314,11 @@ separations, and supporting protocol infrastructure.
   asymptotic `not_realizes_fot_of_plainSenderOT` rules out `Realizes` against `fot Bool` when that
   sum is eventually at least `3 / 2 + c` for some `c > 0`.
 - **Local vs. global setup separation** ([GlobalSetup.lean](../../CslibFrontier/Crypto/Protocols/UC/GlobalSetup.lean)):
-  `localCoinProto_realizesWithin_indepCoinFunc` (explicit `0`-error realization, with asymptotic
-  corollary `localCoinProto_realizes_indepCoinFunc`) contrasts with `gAdvantage_coinSetup_eq_half`
-  (exact advantage `= 1 / 2` under shared `coinSetup`, yielding `not_gRealizesWithin_coinSetup` and
-  `not_gRealizes_coinSetup`).
+  `localCoinProto_realizesWithin_indepCoinFunc` (explicit `0`-error realization in the local public
+  1-bit CRS hybrid model `localCoinCRS`, via the programming simulator `localCoinSim` reading
+  `indepCoinFunc.onBackdoor`, with asymptotic corollary `localCoinProto_realizes_indepCoinFunc`)
+  contrasts with `gAdvantage_coinSetup_eq_half` (exact advantage `= 1 / 2` under shared
+  `coinSetup`, yielding `not_gRealizesWithin_coinSetup` and `not_gRealizes_coinSetup`).
 - **Adaptive erasing vs. non-erasing separation** ([UCAdaptiveDummy.lean](../../CslibFrontierTests/Crypto/UCAdaptiveDummy.lean),
   [UCAdaptiveSeparation.lean](../../CslibFrontierTests/Crypto/UCAdaptiveSeparation.lean)):
   `erasing_adaptiveEmulates` proves emulation with erasures, while `not_adaptiveEmulates_nonErasing`
@@ -361,7 +363,8 @@ Before relying on a UC theorem for an implemented protocol, verify these seven b
    adds concrete adaptive DDH-hop and write-once separation bounds, `UCGlobalSetup` adds `gRO`, and
    `TypedPush` bridges call-bounded pull emulation to typed push). Check whether `π κ C` matches
    your compromise model (e.g., `sigProtocol` and `pkeProtocol` withhold `sk` and key-generation
-   coins and keep honest `pk` generation even when `0 ∈ C`, while `aeProtocol` exposes the shared
+   coins and keep honest `pk` generation even when `0 ∈ C`, `pkeProtocol` likewise withholds party
+   `1`'s encryption coins when `C = {1}`, while `aeProtocol` exposes the shared
    key on nonempty `C`) and that honest parties share no out-of-band state.
 4. **Randomness and approximate sampling.** Distinguish fair-coin approximate samplers
    (`PrimeOrderGroupFamily.sampleExp`, using `ProbComp.sampleModNat` modular reduction of
@@ -374,16 +377,18 @@ Before relying on a UC theorem for an implemented protocol, verify these seven b
    interface at typed ports; protocol wire checks live in explicit predicates (`dom`, `validMsg`,
    `DecodablePrimeOrderGroupFamily.isElem`). Check each protocol's exact behavior—for instance,
    `pvwOTProtocol`'s (and `pvwOTProtocolIdeal`'s) honest receiver applies total word decryption without validating sender
-   ciphertexts. Where a `Profile` imposes `AdversaryCap`, `Computational.ProtocolCap`, or `PKEReplyFit`, those
+   ciphertexts. Where a `Profile` imposes `AdversaryCap`, `Computational.ProtocolCap`, or
+   `Computational.ExecCap`, those
    predicates do not fix a preset bound: `Computational.ReplyCap` existentially quantifies over a
    unary-output polynomial-time `cap : EnvParam → ℕ` (`ComputableInPolyTime cap encEnvParam
    encUnary`, i.e., a polynomially bounded value) on reachable encoded replies. `AdversaryCap`
    applies `ReplyCap` to `liftAdversary (A k set)` across the whole `execSpec` (`party`
    pass-through and adversary `control`), quantified universally over all external stateful function
-   oracles on `WordInterface.exec party net`. `Computational.ProtocolCap` and `PKEReplyFit` apply to
-   `absorbAdversary C A Z` (`Computational.ProtocolCap` caps routed protocol replies, such as real `sigProtocol` replies under `sigSource`; `PKEReplyFit` conjoins
-   two separate `ReplyCap` existentials covering real `pkeProtocol` and ideal `fpke`/`pkeSim`
-   replies, gated by `0 ∉ C` in `pkeSourceProfile`).
+   oracles on `WordInterface.exec party net`. `Computational.ProtocolCap` applies to
+   `absorbAdversary C A Z` and caps routed protocol replies (such as real `sigProtocol` replies
+   under `sigSource` or real `pkeProtocol` replies under `pkeSourceProfile` when `0 ∉ C`), while
+   `Computational.ExecCap` (used by `Profile.execCut` and `BoundedEmulation`) conjoins
+   `AdversaryCap` and `ProtocolCap`.
 6. **Session isolation and arity.** Check whether the theorem covers one session (`Composition.lean`,
    `Computational.lean`), fixed `Fin m` (`MultiSession.lean`, `JointStateSignature`), or depth-1
    dynamic `SID`s (`DynamicMultiSession.lean`). Multiplexing sessions over one key requires explicit

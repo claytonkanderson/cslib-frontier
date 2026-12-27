@@ -65,8 +65,9 @@ closeness-through-linking transfers are original library infrastructure building
   `Cslib.Crypto.Protocols.UC.Machine.liftLeft_id`,
   `Cslib.Crypto.Protocols.UC.Machine.liftLeft_comp`,
   `Cslib.Crypto.Protocols.UC.Machine.isBounded_liftLeft`,
-  `Cslib.Crypto.Protocols.UC.Machine.isBounded_liftRight_max`: algebra and tight `max t 1` call
-  budgets for left- and right-port lifting.
+  `Cslib.Crypto.Protocols.UC.Machine.isBounded_liftRight_max`,
+  `Cslib.Crypto.Protocols.UC.Machine.IsBounded.of_map_state`: algebra, tight `max t 1` call
+  budgets for left- and right-port lifting, and call-budget pullback along a state projection.
 * `Cslib.Crypto.Protocols.UC.Machine.isExtQueryBounded_runFrom`,
   `Cslib.Crypto.Protocols.UC.Machine.isExtQueryBounded_link`,
   `Cslib.Crypto.Protocols.UC.Machine.IsExtQueryBounded.comp`,
@@ -292,6 +293,15 @@ theorem IsBounded.isExtQueryBounded {M : Machine I E} {t : ℕ} (h : M.IsBounded
     M.IsExtQueryBounded t :=
   fun q s => (h.2 q s).of_le fun c => by cases c <;> simp
 
+/-- Pull back a total-call budget `Machine.IsBounded` along a state projection `rep` commuting with
+initialization and every activation. -/
+theorem IsBounded.of_map_state {M₁ M₂ : Machine I E} {t : ℕ} (h : M₂.IsBounded t)
+    (rep : M₁.State → M₂.State) (hinit : M₂.init = rep <$> M₁.init)
+    (hstep : ∀ q s, (M₂.handle q).run (rep s) = Prod.map _root_.id rep <$> (M₁.handle q).run s) :
+    M₁.IsBounded t :=
+  ⟨(OracleComp.isCostBounded_map_iff _ _ _).mp (hinit ▸ h.1), fun q s =>
+    (OracleComp.isCostBounded_map_iff _ _ _).mp (hstep q s ▸ h.2 q (rep s))⟩
+
 /-- The forwarding machine makes one external query per activation. -/
 theorem isExtQueryBounded_id (E : ιE → Type) : (Machine.id E).IsExtQueryBounded 1 :=
   (isBounded_id E).isExtQueryBounded
@@ -443,16 +453,11 @@ theorem eval_run_eq_of_probQueryBounded_one (M₁ M₂ : Machine OracleSpec.empt
     | liftBind q cont m hcont ih =>
       rcases q with k | qE
       · simp only [Sum.elim_inl, Nat.add_zero] at hle
-        erw [runFrom_bind, runFrom_query_inl, bind_map_left, runFrom_bind,
-          runFrom_query_inl, bind_map_left]
-        simp only [closeEval_bind, closeEval_sample, PMF.map_bind]
-        congr 1 with a : 1
-        exact ih a hle
+        uc_norm! [runFrom_query_inl]
+        exact congrArg (PMF.bind _) (funext fun a => ih a hle)
       · simp only [Sum.elim_inr] at hle
-        have hm : m = 0 := by omega
-        subst hm
-        erw [runFrom_bind, runFrom_query, runFrom_bind, runFrom_query]
-        simp only [closeEval_bind, PMF.map_bind]
+        obtain rfl : m = 0 := by omega
+        uc_norm
         have hf : ∀ (M : Machine OracleSpec.empty E) (s₀ : M.State),
             ((closeEval ((M.handle qE).run s₀)).bind fun y =>
               (closeEval (M.runFrom (cont y.1) y.2)).map Prod.fst) =

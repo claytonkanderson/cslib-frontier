@@ -28,7 +28,9 @@ class `𝓛` of subsets of a set `S`, which `n`-dependence systems `D` have `�
   (`isGreatest_nDependenceCore`). For a family `𝒟` of `n`-dependence systems the chapter's meet
   `⋀ₙ 𝒟` is `nDependenceCore n (⋂₀ 𝒟)`, and for a class `𝓛` the system `D_𝓛^(n)` is
   `nDependenceCore n 𝓛ᶜ`. For `2 ≤ n` the maximum is the family of nonempty sets
-  (`isGreatest_setOf_nonempty`).
+  (`isGreatest_setOf_nonempty`); for `n ≤ 1` it is `∅`, the only `n`-dependence system
+  (`isNDependenceSystem_iff_eq_empty_of_le_one`), so the printed maximum is refuted
+  (`not_isGreatest_setOf_nonempty_of_le_one`).
 * Lemma 7.2: `D_𝓛^(n) ⊆ D_𝓛^(m)` for `n ≤ m` (`nDependenceCore_mono`), with equality if
   `𝓛 = 𝓛_{D_𝓛^(n)}` (`nDependenceCore_eq_of_le`). If `𝓛 = 𝓛_D` for an `n`-dependence
   system `D`, then `D = D_𝓛^(n)` (`nDependenceCore_eq_self_iff`).
@@ -57,12 +59,18 @@ For the classes `𝓛_{m,𝔻}` of `Cslib.Language.IsMIndependent` (pp. 565–56
   `𝓛_{m,{D}}` has a proper inclusion beyond `m`; so beyond every `m` when `D` is not an
   `n`-dependence system for any natural `n` (`exists_lt_isMIndependent_not_isMIndependent`).
 
-The bound `n` is a natural number throughout; the chapter also allows `n = ℵ₀`. Where the
-chapter assumes `𝓛` to be `Sub_ℵ₀`-determined, that is, of finite character, parts (c) and (e)
-of Theorem 7.2 only use that `𝓛` is closed under subsets (`IsLowerSet`); part (d) uses finite
-character. The chapter calls `2^S_{≠∅}` the maximum in Lemma 7.1 for every `n`; for `n ≤ 1` the
-only `n`-dependence system is `∅`. In Theorem 7.2(b) the maximum exists only when `ψₙ(𝓛)` is
-nonempty; `ψₙ(∅)` is empty, since the empty set is independent for every dependence system.
+The bound `n` ranges over `ℕ∞`, as the chapter's `n` ranges over `ℕ ∪ {ℵ₀}`: the case
+`n = ℵ₀` is `n = ⊤`, whose `n`-dependence systems are the dependence systems
+(`isNDependenceSystem_top_iff`). So Lemmas 7.1 and 7.2 and Theorems 7.2 and 7.3 cover `n = ℵ₀`
+(pp. 562–563), with the deviations listed next; Lemma 7.2 gives `D_𝓛^(n) ⊆ D_𝓛^(ℵ₀)` for every
+finite `n`. The classes `𝓛_{m,𝔻}` keep natural bounds `m`. Where the chapter assumes `𝓛` to be
+`Sub_ℵ₀`-determined, that is, of finite character, parts (c) and (e) of Theorem 7.2 only use
+that `𝓛` is closed under subsets (`IsLowerSet`); part (d) uses finite character. The chapter
+calls `2^S_{≠∅}` the maximum in Lemma 7.1 for every `n`; for `n ≤ 1` the only `n`-dependence
+system is `∅` (`isNDependenceSystem_iff_eq_empty_of_le_one`), so the printed maximum is wrong for
+`n = 1` (`not_isGreatest_setOf_nonempty_of_le_one`, source corrected). In Theorem 7.2(b) the
+maximum exists only when `ψₙ(𝓛)` is nonempty; `ψₙ(∅)` is empty, since the empty set is
+independent for every dependence system.
 
 ## Main definitions
 
@@ -71,7 +79,8 @@ nonempty; `ψₙ(∅)` is empty, since the empty set is independent for every de
 ## Main results
 
 * `Cslib.Language.IsNDependenceSystem.sUnion`, `Cslib.Language.isGreatest_nDependenceCore`
-  (Lemma 7.1).
+  (Lemma 7.1), and `Cslib.Language.not_isGreatest_setOf_nonempty_of_le_one` (Lemma 7.1, source
+  corrected for `n = 1`).
 * `Cslib.Language.nDependenceCore_mono`, `Cslib.Language.nDependenceCore_eq_of_le`
   (Lemma 7.2).
 * `Cslib.Language.isGreatest_sUnion_compl_subset` (Theorem 7.2(b)).
@@ -94,13 +103,13 @@ public section
 
 namespace Cslib.Language
 
-variable {S : Type*} {n m : ℕ} {D E 𝓛 : Set (Set S)}
+variable {S : Type*} {n m : ℕ∞} {D E 𝓛 : Set (Set S)}
 
 /-- An `n`-dependence system is an `m`-dependence system for every `m ≥ n`. -/
 theorem IsNDependenceSystem.mono (hnm : n ≤ m) (hD : IsNDependenceSystem n D) :
     IsNDependenceSystem m D := fun L =>
   ⟨fun h => let ⟨L', hL', hc, hne, h'⟩ := (hD L).mp h
-    ⟨L', hL', hc.trans_le (by exact_mod_cast hnm), hne, h'⟩,
+    ⟨L', hL', hc.trans_le hnm, hne, h'⟩,
    fun ⟨_, hL', _, _, h'⟩ => hD.isDependenceSystem.mem_of_subset h' hL'⟩
 
 /-- **[JurgensenKonstantinidis1997, Lemma 7.1, joins]** A union of `n`-dependence systems is an
@@ -120,26 +129,47 @@ theorem IsNDependenceSystem.sUnion {𝒟 : Set (Set (Set S))}
 p. 562]: the union of all `n`-dependence systems `D ⊆ E`. The chapter's meet `⋀ₙ 𝒟` of a family
 `𝒟` of `n`-dependence systems is `nDependenceCore n (⋂₀ 𝒟)`, and its maximal `n`-dependence
 system `D_𝓛^(n)` with all members of `𝓛` independent is `nDependenceCore n 𝓛ᶜ`. -/
-def nDependenceCore (n : ℕ) (E : Set (Set S)) : Set (Set S) :=
+def nDependenceCore (n : ℕ∞) (E : Set (Set S)) : Set (Set S) :=
   ⋃₀ {D | IsNDependenceSystem n D ∧ D ⊆ E}
 
 /-- **[JurgensenKonstantinidis1997, Lemma 7.1, meets]** `nDependenceCore n E` is the largest
 `n`-dependence system contained in `E`. -/
-theorem isGreatest_nDependenceCore (n : ℕ) (E : Set (Set S)) :
+theorem isGreatest_nDependenceCore (n : ℕ∞) (E : Set (Set S)) :
     IsGreatest {D | IsNDependenceSystem n D ∧ D ⊆ E} (nDependenceCore n E) :=
   ⟨⟨.sUnion fun _ h => h.1, Set.sUnion_subset fun _ h => h.2⟩,
     fun _ h => Set.subset_sUnion_of_mem h⟩
 
 /-- **[JurgensenKonstantinidis1997, Lemma 7.1, maximum]** For `2 ≤ n`, the nonempty sets form
-the largest `n`-dependence system. For `n ≤ 1` the only `n`-dependence system is `∅`. -/
+the largest `n`-dependence system. For `n ≤ 1` the only `n`-dependence system is `∅`
+(`not_isGreatest_setOf_nonempty_of_le_one`). -/
 theorem isGreatest_setOf_nonempty (hn : 2 ≤ n) :
     IsGreatest {D : Set (Set S) | IsNDependenceSystem n D} {L | L.Nonempty} := by
   refine ⟨fun L => ⟨fun ⟨x, hx⟩ => ⟨{x}, Set.singleton_subset_iff.mpr hx, ?_,
     Set.singleton_nonempty x, Set.singleton_nonempty x⟩,
     fun ⟨_, hL', _, ⟨x, hx⟩, _⟩ => ⟨x, hL' hx⟩⟩, fun D hD L hL => ?_⟩
   · rw [Set.encard_singleton]
-    exact_mod_cast (hn : 1 < n)
+    exact (by norm_num : (1 : ℕ∞) < 2).trans_le hn
   · exact Set.ne_empty_iff_nonempty.mp fun h => hD.isDependenceSystem.empty_notMem (h ▸ hL)
+
+/-- For `n ≤ 1` the only `n`-dependence system is `∅`, since no nonempty set has fewer than `n`
+elements. So for `n = 1` the maximum in Lemma 7.1 is `∅`, not `2^S_{≠∅}`. -/
+theorem isNDependenceSystem_iff_eq_empty_of_le_one (hn : n ≤ 1) :
+    IsNDependenceSystem n D ↔ D = ∅ := by
+  refine ⟨fun hD => Set.eq_empty_iff_forall_notMem.mpr fun L hL => ?_, ?_⟩
+  · obtain ⟨L', -, hc, hne, -⟩ := (hD L).mp hL
+    exact absurd (hc.trans_le hn) (not_lt.mpr (Set.one_le_encard_iff_nonempty.mpr hne))
+  · rintro rfl L
+    simp
+
+/-- **[JurgensenKonstantinidis1997, Lemma 7.1, maximum], source corrected** The printed maximum
+`2^S_{≠∅}` of the `n`-dependence systems on a nonempty set `S` is wrong for `n = 1` (and
+`n = 0`): the nonempty sets do not form an `n`-dependence system for `n ≤ 1`
+(`isNDependenceSystem_iff_eq_empty_of_le_one`). The printed claim holds for `2 ≤ n`
+(`isGreatest_setOf_nonempty`). -/
+theorem not_isGreatest_setOf_nonempty_of_le_one [Nonempty S] (hn : n ≤ 1) :
+    ¬IsGreatest {D : Set (Set S) | IsNDependenceSystem n D} {L | L.Nonempty} := fun h =>
+  (Set.eq_empty_iff_forall_notMem.mp ((isNDependenceSystem_iff_eq_empty_of_le_one hn).mp h.1))
+    Set.univ Set.univ_nonempty
 
 /-- `nDependenceCore n E = E` exactly when `E` is an `n`-dependence system. In particular, if
 `𝓛 = 𝓛_D` for an `n`-dependence system `D`, then `D = D_𝓛^(n)`
@@ -330,7 +360,7 @@ inclusion. So if `D` is not an `n`-dependence system for any natural `n`, the se
 `𝓛_{2,{D}} ⊇ 𝓛_{3,{D}} ⊇ ⋯` has infinitely many proper inclusions. Since `𝓛_D = 𝓛_{D'}`
 iff `D = D'`, that hypothesis says that `𝓛_D ≠ 𝓛_{D'}` for every `n`-dependence system `D'`
 with `n < ℵ₀`. -/
-theorem exists_lt_isMIndependent_not_isMIndependent (hD : IsDependenceSystem D)
+theorem exists_lt_isMIndependent_not_isMIndependent {m : ℕ} (hD : IsDependenceSystem D)
     (hnot : ¬ IsNDependenceSystem m D) :
     ∃ m' > m, ∃ L, IsMIndependent m (fun _ : Unit => D) L ∧
       ¬ IsMIndependent m' (fun _ : Unit => D) L := by

@@ -12,9 +12,7 @@ public import CslibFrontier.DataStructure.BTree.PredSucc
 public import CslibFrontier.DataStructure.BTree.WordRAM.Rep
 import CslibFrontier.DataStructure.BTree.WordRAM.Loops
 import CslibFrontier.Computability.WordRAM.FlatEndpoint
-import CslibFrontier.Computability.WordRAM.Notation
 import CslibFrontier.Computability.WordRAM.Record
-import CslibFrontier.Computability.WordRAM.SymbolicExec
 import CslibFrontier.Computability.WordRAM.SymbolicExec.Call
 import CslibFrontier.Tactic.NatFarkas
 
