@@ -19,7 +19,9 @@ import CslibFrontier.Crypto.Game.CloseTo.UntilBad
 import CslibFrontier.Probability.PMF.Bind
 import CslibFrontier.Probability.PMF.EventBind
 import CslibFrontier.Probability.PMF.Filter
+import CslibFrontier.Probability.PMF.Map
 import CslibFrontier.Probability.PMF.NonsingularMatrix
+import CslibFrontier.Probability.PMF.Pointwise
 import CslibFrontier.Probability.PMF.UniformSubset
 import CslibFrontier.Probability.StatisticalDistance.TotalVariation
 import CslibFrontier.Tactic.ENNRealToReal
@@ -49,22 +51,18 @@ weight-`t` error words of length `n`.
 
 ## Main results
 
-* `Cslib.Crypto.Protocols.McEliece.sampleGLBits_zero`,
-  `Cslib.Crypto.Protocols.McEliece.mem_support_sampleGLBits`,
+* `Cslib.Crypto.Protocols.McEliece.mem_support_sampleGLBits`,
   `Cslib.Crypto.Protocols.McEliece.eval_sampleGLBits_none_le`,
   `Cslib.Crypto.Protocols.McEliece.eval_sampleGLBits_some_eq`,
   `Cslib.Crypto.Protocols.McEliece.closeTo_sampleGLBits_uniform`,
-  `Cslib.Crypto.Protocols.McEliece.isPPTOn_sampleGLBits`: zero-fuel fail-closed law, support,
-  `(3 / 4) ^ fuel` failure and TV-distance bounds, exact zero-bias pointwise law, and `IsPPTOn`
-  certificate for `sampleGLBits`.
-* `Cslib.Crypto.Protocols.McEliece.samplePermList_zero_of_pos`,
-  `Cslib.Crypto.Protocols.McEliece.mem_support_samplePermList`,
+  `Cslib.Crypto.Protocols.McEliece.isPPTOn_sampleGLBits`: support, `(3 / 4) ^ fuel` failure and
+  TV-distance bounds, exact zero-bias pointwise law, and `IsPPTOn` certificate for `sampleGLBits`.
+* `Cslib.Crypto.Protocols.McEliece.mem_support_samplePermList`,
   `Cslib.Crypto.Protocols.McEliece.eval_samplePermList_none_le`,
   `Cslib.Crypto.Protocols.McEliece.eval_samplePermList_some_le`,
   `Cslib.Crypto.Protocols.McEliece.closeTo_samplePermList_uniform`,
-  `Cslib.Crypto.Protocols.McEliece.isPPTOn_samplePermList`: zero-fuel fail-closed law, support,
-  `(2⁻¹) ^ fuel` failure and TV-distance bounds, `(n!)⁻¹` pointwise cap, and `IsPPTOn` certificate
-  for `samplePermList`.
+  `Cslib.Crypto.Protocols.McEliece.isPPTOn_samplePermList`: support, `(2⁻¹) ^ fuel` failure and
+  TV-distance bounds, `(n!)⁻¹` pointwise cap, and `IsPPTOn` certificate for `samplePermList`.
 * `Cslib.Crypto.Protocols.McEliece.mem_support_sampleSubsetProgram_bits`,
   `Cslib.Crypto.Protocols.McEliece.closeTo_sampleSubsetProgram_uniform`: support and
   `(n.choose t) / 2 ^ width` TV-distance bound for `Cslib.Probability.sampleSubsetProgram`.
@@ -230,13 +228,9 @@ theorem eval_sampleGLBits_some_eq (k fuel : ℕ) (u : GL (Fin k) (ZMod 2)) :
     ENNReal.coe_natCast, sampleGLBits_eval_eq, eval_retrySome_none,
     eval_retrySome_some_eq_conditioned (sampleGLOpt k) hgood fuel (matToBits u.val),
     ← totalConditionedSome_of_exists (sampleGLOpt k) hgood, totalConditionedSome_sampleGLOpt k,
-    PMF.map_apply, tsum_eq_single u fun v hv => ?_]
-  · simp [PMF.uniformOfFintype_apply]
-  · simp only [Option.some.injEq, ite_eq_right_iff]
-    intro h
-    have hmat := congrArg (matFromBits k k) h
-    simp only [matFromBits_matToBits] at hmat
-    exact absurd (Units.ext hmat.symm) hv
+    Probability.PMF.map_apply_of_injective _ (fun u v h => Units.ext <| by
+      simpa using congrArg (matFromBits k k) (Option.some.inj h)) u,
+    PMF.uniformOfFintype_apply]
 
 /-- **Exponential closeness of `sampleGLBits` to uniform `GL_k(𝔽₂)`:** for every `k` and `fuel`,
 `sampleGLBits k fuel` is within statistical distance `(3 / 4) ^ fuel` of `some`-embedded uniform
@@ -296,7 +290,7 @@ private noncomputable def samplePermState (n fuel : ℕ) : ProbComp (ℕ × List
 
 /-- Strict-PPT uniform permutation-list sampler in `Option (List ℕ)`: iterates `fyBatch` for
 `fuel` batches and returns `some st.2` only when Fisher-Yates reaches step `n` (`st.1 == n`), or
-`none` on incomplete exhaustion (never emitting the unshuffled list `List.range n` or a partial
+`none` on incomplete exhaustion (never falling back to `List.range n` or emitting a partial
 shuffle). -/
 noncomputable def samplePermList (n fuel : ℕ) : ProbComp (Option (List ℕ)) :=
   (fun st => if st.1 == n then some st.2 else none) <$> samplePermState n fuel
@@ -350,25 +344,6 @@ private theorem toOuterMeasure_samplePermState_lt_le (n fuel : ℕ) :
       (fun st _ hge => by
         simp [fyLoopStep, show ¬ st.1 < n from hge, PMF.toOuterMeasure_pure_apply])
 
-/-- Failure probability bound for `samplePermList`: incomplete exhaustion (`none`) occurs with
-probability at most `(2⁻¹) ^ fuel`. -/
-theorem eval_samplePermList_none_le (n fuel : ℕ) :
-    (ProbComp.eval (samplePermList n fuel) none).toNNReal ≤ (2⁻¹ : ℝ≥0) ^ fuel := by
-  rw [← ENNReal.coe_le_coe, ENNReal.coe_toNNReal (PMF.apply_ne_top _ _), ENNReal.coe_pow,
-    ENNReal.coe_inv (by norm_num : (2 : ℝ≥0) ≠ 0), ENNReal.coe_ofNat,
-    samplePermList, ProbComp.eval_map, ← PMF.toOuterMeasure_apply_singleton,
-    PMF.toOuterMeasure_map_apply, PMF.toOuterMeasure_apply]
-  refine (tsum_le_tsum fun st => ?_).trans
-    ((PMF.toOuterMeasure_apply ..).symm.trans_le (toOuterMeasure_samplePermState_lt_le n fuel))
-  by_cases hst : st ∈ (ProbComp.eval (samplePermState n fuel)).support
-  · obtain ⟨i, _, hi, rfl⟩ := samplePermState_support n fuel st hst
-    by_cases heq : i = n
-    · simp [heq]
-    · simp [heq, lt_of_le_of_ne hi heq]
-  · simp only [PMF.mem_support_iff, not_not] at hst
-    simp only [Set.indicator, hst]
-    split_ifs <;> simp
-
 private theorem samplePermState_bind_fisherYatesTarget (n fuel : ℕ) :
     (ProbComp.eval (samplePermState n fuel)).bind
         (fun st => fisherYatesTarget n st.1 (permFromList n st.2)) =
@@ -386,29 +361,6 @@ private theorem samplePermState_bind_fisherYatesTarget (n fuel : ℕ) :
         simp [permFromList_permOfEquiv]
     · simp
 
-/-- Pointwise uniform cap for `samplePermList`: every permutation `π : Equiv.Perm (Fin n)`
-(including `List.range n = permOfEquiv 1`) is returned with probability at most `(n!)⁻¹`. -/
-theorem eval_samplePermList_some_le (n fuel : ℕ) (π : Equiv.Perm (Fin n)) :
-    (ProbComp.eval (samplePermList n fuel) (some (permOfEquiv π))).toNNReal ≤
-      (Fintype.card (Equiv.Perm (Fin n)) : ℝ≥0)⁻¹ := by
-  have hcard0 : (Fintype.card (Equiv.Perm (Fin n)) : ℝ≥0) ≠ 0 :=
-    Nat.cast_ne_zero.mpr Fintype.card_ne_zero
-  rw [← ENNReal.coe_le_coe, ENNReal.coe_toNNReal (PMF.apply_ne_top _ _),
-    ENNReal.coe_inv hcard0, ENNReal.coe_natCast]
-  have hmap : ProbComp.eval (samplePermList n fuel) (some (permOfEquiv π)) =
-      ProbComp.eval (samplePermState n fuel) (n, permOfEquiv π) := by
-    rw [samplePermList, ProbComp.eval_map, PMF.map_apply,
-      tsum_eq_single (n, permOfEquiv π) fun st hst => ?_]
-    · simp
-    · simp only [ite_eq_right_iff]
-      intro heq
-      split_ifs at heq with h1
-      exact absurd (Prod.ext (beq_iff_eq.mp h1) (Option.some.inj heq).symm) hst
-  rw [hmap, ← PMF.uniformOfFintype_apply π, ← samplePermState_bind_fisherYatesTarget n fuel,
-    PMF.bind_apply]
-  refine le_trans ?_ (le_tsum (f := _) (n, permOfEquiv π))
-  simp [permFromList_permOfEquiv, fisherYatesTarget_of_ge le_rfl]
-
 /-- **Exponential closeness of `samplePermList` to uniform `Sₙ`:** for every `n` and `fuel`,
 `samplePermList n fuel` is within statistical distance `(2⁻¹) ^ fuel` of `some`-embedded uniform
 `Equiv.Perm (Fin n)` encoded via `permOfEquiv`. -/
@@ -424,6 +376,34 @@ theorem closeTo_samplePermList_uniform (n fuel : ℕ) :
     (toOuterMeasure_samplePermState_lt_le n fuel)
   obtain ⟨i, π, hi, rfl⟩ := samplePermState_support n fuel st hst
   obtain rfl : i = n := le_antisymm hi (not_lt.mp hge)
+  simp [permFromList_permOfEquiv, fisherYatesTarget_of_ge le_rfl]
+
+/-- Failure probability bound for `samplePermList`: incomplete exhaustion (`none`) occurs with
+probability at most `(2⁻¹) ^ fuel`. -/
+theorem eval_samplePermList_none_le (n fuel : ℕ) :
+    (ProbComp.eval (samplePermList n fuel) none).toNNReal ≤ (2⁻¹ : ℝ≥0) ^ fuel := by
+  rw [← ENNReal.coe_le_coe, ENNReal.coe_toNNReal (PMF.apply_ne_top _ _), ENNReal.coe_pow,
+    ENNReal.coe_inv (by norm_num : (2 : ℝ≥0) ≠ 0), ENNReal.coe_ofNat]
+  simpa [← PMF.toOuterMeasure_apply_singleton, PMF.toOuterMeasure_map_apply] using
+    closeTo_samplePermList_uniform n fuel {none}
+
+/-- Pointwise uniform cap for `samplePermList`: every permutation `π : Equiv.Perm (Fin n)`
+(including `List.range n = permOfEquiv 1`) is returned with probability at most `(n!)⁻¹`. -/
+theorem eval_samplePermList_some_le (n fuel : ℕ) (π : Equiv.Perm (Fin n)) :
+    (ProbComp.eval (samplePermList n fuel) (some (permOfEquiv π))).toNNReal ≤
+      (Fintype.card (Equiv.Perm (Fin n)) : ℝ≥0)⁻¹ := by
+  have hcard0 : (Fintype.card (Equiv.Perm (Fin n)) : ℝ≥0) ≠ 0 :=
+    Nat.cast_ne_zero.mpr Fintype.card_ne_zero
+  rw [← ENNReal.coe_le_coe, ENNReal.coe_toNNReal (PMF.apply_ne_top _ _),
+    ENNReal.coe_inv hcard0, ENNReal.coe_natCast]
+  have hmap : ProbComp.eval (samplePermList n fuel) (some (permOfEquiv π)) =
+      ProbComp.eval (samplePermState n fuel) (n, permOfEquiv π) :=
+    ProbComp.eval_map .. ▸ Probability.PMF.map_apply_eq_of_unique _ (by simp) fun st _ h => by
+      split_ifs at h with h1
+      exact Prod.ext (beq_iff_eq.mp h1) (Option.some.inj h)
+  rw [hmap, ← PMF.uniformOfFintype_apply π, ← samplePermState_bind_fisherYatesTarget n fuel,
+    PMF.bind_apply]
+  refine le_trans ?_ (le_tsum (f := _) (n, permOfEquiv π))
   simp [permFromList_permOfEquiv, fisherYatesTarget_of_ge le_rfl]
 
 /-- **Strict-PPT certificate for `samplePermList`:** for polynomial-time unary `(n, fuel)`,

@@ -13,6 +13,7 @@ import CslibFrontier.Computability.Machines.Turing.MultiTape.Complexity.PolyTime
 import CslibFrontier.Crypto.Protocols.McEliece.NiederreiterKEM
 import CslibFrontier.Crypto.Protocols.McEliece.WordEquivalence
 import CslibFrontier.Foundations.FieldTheory.Finite.BinaryField
+import CslibFrontier.Probability.PMF.Option
 import Mathlib.Algebra.Polynomial.SpecificDegree
 import Mathlib.LinearAlgebra.Matrix.GeneralLinearGroup.Card
 
@@ -410,13 +411,15 @@ private example :
   · simp
   · rw [samplePermList_zero_of_pos (by decide)]; simp
 
--- Negative boundary 5: dimension-dependent identity-key caps strictly beat the old fallback bias
--- `(2⁻¹) ^ fuel` / `(2⁻¹) ^ (4 * κ)` across `sampleGLBits`, `samplePermList`, `mcElieceWordKeyGen`,
--- and `niederreiterWordKeyGen`.
+-- Negative boundary 5: dimension-dependent identity caps separate the fail-closed samplers and key
+-- generators from the old identity-fallback versions: `< 2⁻¹` and `< (2⁻¹) ^ (4 * 1)` beat the
+-- `≥ (2⁻¹) ^ fuel` singular-matrix fallback floor on `sampleGLBits` and keygen, while `≤ 6⁻¹`
+-- beats the `> 6⁻¹` (`1 / 6 + Pr[st.1 = 0] > 1 / 6`) mass the old `List.range 3` fallback put on
+-- `[0, 1, 2]`.
 private example :
     (ProbComp.eval (sampleGLBits 2 1) (some (permMatBits 2 (List.range 2)))).toNNReal <
       (2⁻¹ : ℝ≥0) ∧
-    (ProbComp.eval (samplePermList 3 1) (some (List.range 3))).toNNReal < (2⁻¹ : ℝ≥0) ∧
+    (ProbComp.eval (samplePermList 3 1) (some (List.range 3))).toNNReal ≤ (6 : ℝ≥0)⁻¹ ∧
     ((ProbComp.eval (mcElieceWordKeyGen hamming7WordParams 1)).toOuterMeasure
         {o | ∃ pk sk, o = some (pk, sk) ∧
           Cslib.BitString.listRow (4 * 4) 0 sk = permMatBits 4 (List.range 4)}).toNNReal <
@@ -427,17 +430,18 @@ private example :
         (2⁻¹ : ℝ≥0) ^ (4 * 1) := by
   have hid2 : permMatBits 2 (List.range 2) = matToBits (1 : GL (Fin 2) (ZMod 2)).val := by
     rw [← matToBits_matFromBits (length_permMatBits 2 (List.range 2)), ← permOfEquiv_one 2,
-      matFromBits_permMatBits]
-    congr 1; ext i j; simp [Equiv.Perm.permMatrix, Matrix.one_apply]
+      matFromBits_permMatBits, Matrix.permMatrix_one]
+    rfl
   have hgl2 :
       (ProbComp.eval (sampleGLBits 2 1) (some (permMatBits 2 (List.range 2)))).toNNReal < 2⁻¹ := by
     rw [hid2, eval_sampleGLBits_some_eq 2 1 1]
     refine (mul_le_of_le_one_left zero_le tsub_le_self).trans_lt ?_
     rw [card_gl_zmod2 2, show (∏ i : Fin 2, (2 ^ 2 - 2 ^ (i : ℕ))) = 6 by decide]
     norm_num
-  have hperm3 : (ProbComp.eval (samplePermList 3 1) (some (List.range 3))).toNNReal < 2⁻¹ := by
+  have hperm3 :
+      (ProbComp.eval (samplePermList 3 1) (some (List.range 3))).toNNReal ≤ (6 : ℝ≥0)⁻¹ := by
     rw [← permOfEquiv_one 3]
-    refine (eval_samplePermList_some_le 3 1 1).trans_lt ?_
+    refine (eval_samplePermList_some_le 3 1 1).trans_eq ?_
     rw [Fintype.card_perm, Fintype.card_fin, show Nat.factorial 3 = 6 by decide]
     norm_num
   have hmc : ((ProbComp.eval (mcElieceWordKeyGen hamming7WordParams 1)).toOuterMeasure
@@ -478,17 +482,8 @@ private example :
   have hlt1 : (3 / 4 : ℝ≥0) ^ (4 * 1) + (2⁻¹ : ℝ≥0) ^ 1 < 1 := by norm_num
   have hex_some {α : Type} (μ : PMF (Option α)) (h : (μ none).toNNReal < 1) :
       ∃ a, some a ∈ μ.support := by
-    by_contra hall
-    push Not at hall
-    have hnone : μ none = 1 := by
-      have htsum := μ.tsum_coe
-      rw [tsum_eq_single none fun o ho => by
-        cases o with
-        | none => exact absurd rfl ho
-        | some a => exact (PMF.apply_eq_zero_iff _ _).mpr (hall a)] at htsum
-      exact htsum
-    rw [hnone, ENNReal.toNNReal_one] at h
-    exact lt_irrefl 1 h
+    rw [← ENNReal.coe_lt_coe, ENNReal.coe_toNNReal (PMF.apply_ne_top _ _), ENNReal.coe_one] at h
+    exact (PMF.exists_some_ne_zero_of_none_lt_one μ h).imp fun _ => (PMF.mem_support_iff _ _).mpr
   obtain ⟨⟨pkM, skM⟩, hM⟩ := hex_some _ ((eval_mcElieceWordKeyGen_none_le hamming7WordParams
     1).trans_lt hlt1)
   obtain ⟨c, hc⟩ := (ProbComp.eval ((mcElieceWordPKE hamming7WordParams 1).encrypt (some pkM)
