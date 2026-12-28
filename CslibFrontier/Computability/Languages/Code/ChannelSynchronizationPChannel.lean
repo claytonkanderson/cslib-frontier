@@ -10,6 +10,7 @@ module
 public import CslibFrontier.Computability.Languages.Code.ChannelsSID
 public import CslibFrontier.Computability.Languages.Code.ChannelDecodingOmega
 public import CslibFrontier.Computability.Languages.Code.ChannelSynchronizationLeOmega
+import CslibFrontier.Foundations.Data.OmegaSequence.Flatten
 
 /-!
 # Remark 4.1 over P-channels
@@ -157,41 +158,20 @@ theorem IsInsertion.edit_inf [Inhabited α] (h : e.IsInsertion Q) (s : ωSequenc
   simp only [edit, hs]
   exact WordSchema.flatten_inf_of_forall_ne_nil fun k => by simp
 
-/-- A segment of the outputs for a finite factorization is the output for the segment of the
-factorization under some insertion pattern (cf. `exists_flatten_segment_editFactorsList`). -/
-theorem IsInsertion.exists_flatten_segment [Inhabited α] (hQ : Q []) (he : e.IsInsertion Q)
-    (L : List (List α)) {s p : ℕ} (hp : 0 < p) (hsp : s + p ≤ L.length) :
-    ∃ e' : SIDPattern α, e'.IsInsertion Q ∧
-      WordSchema.fin (((editFactorsList e L).drop s).take p).flatten =
-        e'.edit (.fin ((L.drop s).take p).flatten) := by
-  set e₁ : SIDPattern α := fun k => e (k + (L.take s).flatten.length)
-  have he₁ : e₁.IsInsertion Q := he.comp_add _
-  rw [drop_editFactorsList, flatten_take_editFactorsList _ _ _ (by simp; omega)]
-  by_cases hl : s + p = L.length
-  · refine ⟨e₁, he₁, ?_⟩
-    have hc : 0 < p ∧ p = (L.drop s).length := ⟨hp, by simp; omega⟩
-    split_ifs
-    · rfl
-  · refine ⟨e₁.cut ((L.drop s).take p).flatten.length, he₁.cut hQ _, ?_⟩
-    have hc : ¬(0 < p ∧ p = (L.drop s).length) := fun h => hl (by simp at h; omega)
-    rw [edit_cut]
-    split_ifs
-    rw [List.append_nil]
-
 end SIDPattern
 
 /-! ### Insertion into nonempty words -/
 
 namespace WordSchema
 
-theorem pos_atTime_of_ne_nil {y : WordSchema α} (hy : y ≠ .fin []) (n : ℤ) :
+private theorem pos_atTime_of_ne_nil {y : WordSchema α} (hy : y ≠ .fin []) (n : ℤ) :
     (y.atTime n).pos = n := by
   rcases y with ((_ | ⟨a, w⟩) | s)
   · exact absurd rfl hy
   · rfl
   · rfl
 
-theorem fin_append_append_ne_nil (u : List α) {v : WordSchema α} (hv : v ≠ .fin [])
+private theorem fin_append_append_ne_nil (u : List α) {v : WordSchema α} (hv : v ≠ .fin [])
     (w : WordSchema α) : WordSchema.fin u ++ v ++ w ≠ .fin [] := by
   rcases v with (x | s) <;> rcases w with (z | t)
   · simp only [fin_append_fin, ne_eq, fin.injEq, List.append_eq_nil_iff, not_and]
@@ -199,12 +179,6 @@ theorem fin_append_append_ne_nil (u : List α) {v : WordSchema α} (hv : v ≠ .
   · simp [fin_append_fin, fin_append_inf]
   · exact fun h => by cases h
   · exact fun h => by cases h
-
-private theorem fin_append_assoc (u : List α) :
-    ∀ v w : WordSchema α, .fin u ++ v ++ w = .fin u ++ (v ++ w)
-  | .fin x, .fin z => congrArg WordSchema.fin (List.append_assoc u x z)
-  | .fin x, .inf t => congrArg WordSchema.inf (append_append_ωSequence u x t)
-  | .inf _, _ => rfl
 
 end WordSchema
 
@@ -252,56 +226,28 @@ theorem context (hQ : Q []) (u : List α) {v v' w : WordSchema α} (hv : v.IsFin
 
 end IsInsertionOutput
 
-/-- Splitting an insertion along a factorization with nonempty factors: the output
-factorization takes from the output the part produced by each input factor, and every block of
-it arises from the corresponding block of input factors by insertion. -/
-theorem SIDPattern.IsInsertion.exists_split [Inhabited α] {Q : List α → Prop} (hQ : Q [])
-    {e : SIDPattern α} (he : e.IsInsertion Q) {φ : WordSchema (List α)}
-    (hφ : φ.Forall (· ≠ [])) (hφne : φ ≠ .fin []) :
-    ∃ φ' : WordSchema (List α), φ'.flatten = e.edit φ.flatten ∧ φ.SameIndex φ' ∧
-      ∀ s p, φ.IsBlock s p →
-        IsInsertionOutput Q (φ.segment s p).flatten (φ'.segment s p).flatten := by
-  cases φ with
-  | fin L =>
-    have hL : 0 < L.length := List.length_pos_iff.mpr fun h => hφne (h ▸ rfl)
-    refine ⟨.fin (SIDPattern.editFactorsList e L), ?_,
-      by simp [WordSchema.SameIndex, SIDPattern.length_editFactorsList], fun s p hb => ?_⟩
-    · have := SIDPattern.flatten_take_editFactorsList e L L.length le_rfl
-      rw [List.take_of_length_le (by simp [SIDPattern.length_editFactorsList]),
-        List.take_length] at this
-      simp [this, hL, SIDPattern.edit, WordSchema.flatten]
-    · cases p with
-      | none => exact hb.elim
-      | some p =>
-        obtain ⟨hp, hsp⟩ := hb
-        obtain ⟨e', he', h⟩ := he.exists_flatten_segment hQ L hp hsp
-        refine ⟨?_, e', he', by simpa [WordSchema.segment, WordSchema.flatten] using h⟩
-        have hs : s < L.length := by omega
-        obtain ⟨p, rfl⟩ : ∃ q, p = q + 1 := ⟨p - 1, by omega⟩
-        have hne : L[s] ≠ [] := hφ _ (List.getElem_mem hs)
-        simp only [WordSchema.segment, WordSchema.flatten, ne_eq, WordSchema.fin.injEq,
-          List.flatten_eq_nil_iff, not_forall]
-        refine ⟨L[s], ?_, hne⟩
-        have h0 := List.getElem_mem (l := List.take (p + 1) (List.drop s L)) (n := 0)
-          (by simp; omega)
-        rw [List.getElem_take, List.getElem_drop] at h0
-        simpa using h0
-  | inf f =>
-    have hne : ∀ k, f k ≠ [] := hφ
-    have hseg : ∀ s p, ∃ e' : SIDPattern α, e'.IsInsertion Q ∧
-        WordSchema.fin (((e.editFactors f).drop s).take p).flatten =
-          e'.edit (.fin ((f.drop s).take p).flatten) := fun s p => by
-      refine ⟨SIDPattern.cut ((f.drop s).take p).flatten.length (fun k => e (k + f.cumLen s)),
-        (he.comp_add _).cut hQ _, ?_⟩
-      rw [SIDPattern.edit_cut, SIDPattern.drop_editFactors,
-        SIDPattern.flatten_take_editFactors]
-    refine ⟨.inf (e.editFactors f), SIDPattern.flatten_editFactors e hne ▸
-      congrArg _ (WordSchema.flatten_inf_of_forall_ne_nil hne).symm, trivial,
-      fun s p hb => ?_⟩
+/-- A block of a factorization into nonempty words has a nonempty concatenation. -/
+private theorem flatten_segment_ne_nil [Inhabited α] {φ : WordSchema (List α)}
+    (hφ : φ.Forall (· ≠ [])) {s : ℕ} {p : Option ℕ} (hb : φ.IsBlock s p) :
+    (φ.segment s p).flatten ≠ .fin [] := by
+  rcases φ with (L | f)
+  · cases p with
+    | none => exact hb.elim
+    | some p =>
+      obtain ⟨hp, hsp⟩ := hb
+      have hs : s < L.length := by omega
+      obtain ⟨p, rfl⟩ : ∃ q, p = q + 1 := ⟨p - 1, by omega⟩
+      have hne : L[s] ≠ [] := hφ _ (List.getElem_mem hs)
+      simp only [WordSchema.segment, WordSchema.flatten, ne_eq, WordSchema.fin.injEq,
+        List.flatten_eq_nil_iff, not_forall]
+      refine ⟨L[s], ?_, hne⟩
+      have h0 := List.getElem_mem (l := List.take (p + 1) (List.drop s L)) (n := 0)
+        (by simp; omega)
+      rw [List.getElem_take, List.getElem_drop] at h0
+      simpa using h0
+  · have hne : ∀ k, f k ≠ [] := hφ
     cases p with
     | some p =>
-      obtain ⟨e', he', h⟩ := hseg s p
-      refine ⟨?_, e', he', by simpa [WordSchema.segment, WordSchema.flatten] using h⟩
       obtain ⟨p, rfl⟩ : ∃ q, p = q + 1 := ⟨p - 1, by have : 0 < p := hb; omega⟩
       simp only [WordSchema.segment, WordSchema.flatten, ne_eq, WordSchema.fin.injEq, take_succ,
         List.flatten_cons, List.append_eq_nil_iff, not_and]
@@ -309,11 +255,20 @@ theorem SIDPattern.IsInsertion.exists_split [Inhabited α] {Q : List α → Prop
       exact absurd h (by simpa [ωSequence.head, get_drop] using hne s)
     | none =>
       have hd : ∀ k, (f.drop s) k ≠ [] := fun k => by rw [get_drop]; exact hne _
-      refine ⟨?_, fun k => e (k + f.cumLen s), he.comp_add _, ?_⟩
-      · simp [WordSchema.segment, WordSchema.flatten_inf_of_forall_ne_nil hd]
-      · simp only [WordSchema.segment]
-        rw [SIDPattern.drop_editFactors, SIDPattern.flatten_editFactors _ hd,
-          WordSchema.flatten_inf_of_forall_ne_nil hd]
+      simp [WordSchema.segment, WordSchema.flatten_inf_of_forall_ne_nil hd]
+
+/-- Splitting an insertion along a factorization with nonempty factors: the output
+factorization of `SIDPattern.exists_split`, every block of which arises from the corresponding
+block of input factors by insertion. -/
+theorem SIDPattern.IsInsertion.exists_split [Inhabited α] {Q : List α → Prop} (hQ : Q [])
+    {e : SIDPattern α} (he : e.IsInsertion Q) {φ : WordSchema (List α)}
+    (hφ : φ.Forall (· ≠ [])) (hφne : φ ≠ .fin []) :
+    ∃ φ' : WordSchema (List α), φ'.flatten = e.edit φ.flatten ∧ φ.SameIndex φ' ∧
+      ∀ s p, φ.IsBlock s p →
+        IsInsertionOutput Q (φ.segment s p).flatten (φ'.segment s p).flatten := by
+  obtain ⟨φ', hflat, hidx, hseg⟩ := SIDPattern.exists_split (fun _ o h => h.comp_add o)
+    (fun _ n h => h.cut hQ n) he hφ hφne
+  exact ⟨φ', hflat, hidx, fun s p hb => ⟨flatten_segment_ne_nil hφ hb, hseg s p hb⟩⟩
 
 /-! ### Channels whose insertions depend on the delay -/
 
@@ -388,26 +343,6 @@ theorem isContextIndependent_timedInsertion (h₀ : Q₀ []) (h₁ : Q₁ []) :
   · exact .inr (.inl ⟨rfl, hR.context h₀ u hv⟩)
   · exact .inr (.inr ⟨rfl, hR.context h₁ u hv⟩)
 
-/-- A relation between corresponding single factors of two factorizations with the same index
-set, given on the blocks of length one. -/
-private theorem forall_of_segment_one {φ φ' : WordSchema (List α)} (hidx : φ.SameIndex φ')
-    {P : List α → Prop} {R : WordSchema α → WordSchema α → Prop} (hφ : φ.Forall P)
-    (h : ∀ j, φ.IsBlock j (some 1) →
-      R (φ.segment j (some 1)).flatten (φ'.segment j (some 1)).flatten) :
-    φ'.Forall fun x' => ∃ x, P x ∧ R (.fin x) (.fin x') := by
-  rcases φ with (L | f) <;> rcases φ' with (L' | f') <;> simp only [WordSchema.SameIndex] at hidx
-  · intro x' hx'
-    obtain ⟨j, hj, rfl⟩ := List.getElem_of_mem hx'
-    have hjL : j < L.length := hidx ▸ hj
-    have := h j ⟨Nat.one_pos, by omega⟩
-    rw [WordSchema.segment, WordSchema.segment, List.take_one_drop_eq_of_lt_length hjL,
-      List.take_one_drop_eq_of_lt_length hj] at this
-    exact ⟨L[j], hφ _ (List.getElem_mem hjL), by simpa [WordSchema.flatten] using this⟩
-  · intro k
-    have := h k Nat.one_pos
-    simp only [WordSchema.segment, take_one, WordSchema.flatten] at this
-    exact ⟨f k, hφ k, by simpa [get_drop] using this⟩
-
 /-- `𝒫₁` when insertions one time unit late are also insertions at the same time: the output
 factorization splits the insertion, choosing the late kind of insertion whenever the whole
 output arises that way. -/
@@ -422,7 +357,7 @@ theorem hasAdmissibleFactorizations_timedInsertion (h₀ : Q₀ []) (h₁ : Q₁
   by_cases heq : y' = y
   · subst heq
     refine ⟨φ, ?_, hφy, ?_, fun n n' _ s p _ => .inl (by simp)⟩
-    · have := forall_of_segment_one (R := fun a b => b = a) (P := (· ∈ Y))
+    · have := WordSchema.forall_of_segment_one (R := fun a b => b = a) (P := (· ∈ Y))
         (by rcases φ with (L | f) <;> simp [WordSchema.SameIndex]) hφY fun _ _ => rfl
       rcases φ with (L | f)
       · exact fun x hx => by
@@ -446,7 +381,7 @@ theorem hasAdmissibleFactorizations_timedInsertion (h₀ : Q₀ []) (h₁ : Q₁
   subst hφy
   obtain ⟨φ', hflat, hidx, hseg⟩ := he.exists_split hQ hφ hφne
   refine ⟨φ', ?_, hflat, ⟨hidx, fun n n' hnn s p hb => ?_⟩⟩
-  · have := forall_of_segment_one hidx hφY fun j hb => hseg j (some 1) hb
+  · have := WordSchema.forall_of_segment_one hidx hφY fun j hb => hseg j (some 1) hb
     have hout : ∀ x x', x ∈ Y → IsInsertionOutput Q (.fin x) (.fin x') →
         WordSchema.fin x' ∈ (timedInsertion Q₀ Q₁).outputsOf Y := fun x x' hx h =>
       Set.mem_biUnion hx ⟨0, 0, timedInsertion_of_isInsertionOutput₀ (h.mono hQ₀) 0⟩
@@ -517,7 +452,7 @@ private theorem count_true_editList :
       List.count_cons] at ih ⊢
     cases a <;> simp at ih ⊢ <;> omega
 
-theorem IsInsertionOutput.count_false {w z : List Bool}
+private theorem count_false_of_isInsertionOutput {w z : List Bool}
     (h : IsInsertionOutput IsOnes (.fin w) (.fin z)) :
     z.count false = w.count false := by
   obtain ⟨-, e, he, hz⟩ := h
@@ -525,7 +460,7 @@ theorem IsInsertionOutput.count_false {w z : List Bool}
   rw [hz, List.count_append, count_false_editList (fun _ => id) w he,
     count_false_ins (fun _ => id) (he _), Nat.add_zero]
 
-theorem IsInsertionOutput.count_true_mod {w z : List Bool}
+private theorem count_true_mod_of_isInsertionOutput {w z : List Bool}
     (h : IsInsertionOutput (fun s => IsOnes s ∧ Even s.length) (.fin w) (.fin z)) :
     z.count true % 2 = w.count true % 2 := by
   obtain ⟨-, e, he, hz⟩ := h
@@ -537,7 +472,7 @@ theorem IsInsertionOutput.count_true_mod {w z : List Bool}
   rw [hz, List.count_append, hins, hm]
   omega
 
-theorem mem_outputs_onesLateEven_fin {w : List Bool} {y : WordSchema Bool}
+private theorem mem_outputs_onesLateEven_fin {w : List Bool} {y : WordSchema Bool}
     (h : y ∈ onesLateEven.outputs (.fin w)) : ∃ z, y = .fin z := by
   have := preservesFiniteness_timedInsertion _ _ h
   rcases y with (z | t)
@@ -545,18 +480,18 @@ theorem mem_outputs_onesLateEven_fin {w : List Bool} {y : WordSchema Bool}
   · simp [WordSchema.IsFin] at this
 
 /-- The channel keeps the number of `0`s. -/
-theorem count_false_of_mem_outputs_onesLateEven {w z : List Bool}
+private theorem count_false_of_mem_outputs_onesLateEven {w z : List Bool}
     (h : .fin z ∈ onesLateEven.outputs (.fin w)) : z.count false = w.count false := by
   obtain ⟨n, n', h | ⟨-, h⟩ | ⟨-, h⟩⟩ := h
   · simp only [WordSchema.schema_atTime, WordSchema.fin.injEq] at h
     rw [h]
-  · exact IsInsertionOutput.count_false (by simpa using h)
-  · exact IsInsertionOutput.count_false ((show IsInsertionOutput (fun s => IsOnes s ∧ Even s.length)
-      (.fin w) (.fin z)
-      by simpa using h).mono fun _ h => h.1)
+  · exact count_false_of_isInsertionOutput (by simpa using h)
+  · exact count_false_of_isInsertionOutput
+      ((show IsInsertionOutput (fun s => IsOnes s ∧ Even s.length) (.fin w) (.fin z)
+        by simpa using h).mono fun _ h => h.1)
 
 /-- One time unit late, the channel keeps the parity of the number of `1`s. -/
-theorem count_true_mod_of_onesLateEven {w z : List Bool} (hw : w ≠ []) {n : ℤ}
+private theorem count_true_mod_of_onesLateEven {w z : List Bool} (hw : w ≠ []) {n : ℤ}
     (h : onesLateEven ((WordSchema.fin z).atTime (n + 1)) ((WordSchema.fin w).atTime n)) :
     z.count true % 2 = w.count true % 2 := by
   rw [onesLateEven, timedInsertion_atTime_iff (by simpa using hw)] at h
@@ -564,7 +499,7 @@ theorem count_true_mod_of_onesLateEven {w z : List Bool} (hw : w ≠ []) {n : �
   · simp only [WordSchema.fin.injEq] at h
     rw [h]
   · omega
-  · exact IsInsertionOutput.count_true_mod h
+  · exact count_true_mod_of_isInsertionOutput h
 
 private theorem exists_edit_replicate :
     ∀ (z : List Bool) {k : ℕ}, 0 < k → z.count false = k →
@@ -606,8 +541,9 @@ private theorem exists_edit_replicate :
       rfl
 
 /-- Every word with `k ≥ 1` zeros arises from `0^k` by inserting `1`s. -/
-theorem isInsertionOutput_of_count {w z : List Bool} (hw : ∀ c ∈ w, c = false) (hw0 : w ≠ [])
-    (hz : z.count false = w.length) : IsInsertionOutput IsOnes (.fin w) (.fin z) := by
+private theorem isInsertionOutput_of_count {w z : List Bool} (hw : ∀ c ∈ w, c = false)
+    (hw0 : w ≠ []) (hz : z.count false = w.length) :
+    IsInsertionOutput IsOnes (.fin w) (.fin z) := by
   have hrep : w = List.replicate w.length false := List.eq_replicate_iff.mpr ⟨rfl, hw⟩
   refine ⟨by simpa using hw0, ?_⟩
   rw [hrep]
@@ -695,7 +631,7 @@ private theorem witness_admissible (c : ℕ) :
     rcases hnn with h | ⟨h, -⟩ | ⟨rfl, h⟩
     · simp [List.replicate_succ] at h
     · exact h
-    · have := IsInsertionOutput.count_true_mod h
+    · have := count_true_mod_of_isInsertionOutput h
       simp [List.replicate_succ'] at this
       omega
   subst hn
@@ -761,13 +697,7 @@ private theorem edit_const_false {Q : List Bool → Prop} {e : SIDPattern Bool}
   rfl
 
 private theorem flatten_const_singleton (a : Bool) : (const [a]).flatten = const a := by
-  have h : (const [a]).flatten = a ::ω (const [a]).flatten := by
-    have := (cons_flatten (ls := const [a]) fun k => by simp [get_const]).symm
-    rwa [tail_const, show (const [a]).head = [a] from rfl, singleton_append_ωSequence] at this
-  refine ωSequence.ext fun k => ?_
-  induction k with
-  | zero => rw [h]; rfl
-  | succ k ih => rw [h, get_succ_cons, ih]; rfl
+  simpa [map_const] using flatten_map_singleton (const a)
 
 /-- The outputs on `0^ω` are the insertions of `1`s into `0^ω`. -/
 private theorem mem_outputs_const_false_iff {z : WordSchema Bool} :

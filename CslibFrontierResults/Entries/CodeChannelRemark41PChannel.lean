@@ -25,11 +25,11 @@ register_result "channel-remark-4-1-p-channel-counterexample" where
   ]
   theorems := [
     Cslib.Language.Channel.exists_isPChannel_not_isAdmissibleFor_of_isRightDecodable,
-    Cslib.Language.Channel.exists_isPChannel_not_isAdmissibleForTail_of_isRightDecodableLeOmega,
-    Cslib.Language.Channel.IsRightDecodable.mem_outputs,
-    Cslib.Language.Channel.IsRightDecodableLeOmega.mem_outputs
+    Cslib.Language.Channel.exists_isPChannel_not_isAdmissibleForTail_of_isRightDecodableLeOmega
   ]
   corollaries := [
+    Cslib.Language.Channel.IsRightDecodable.mem_outputs,
+    Cslib.Language.Channel.IsRightDecodableLeOmega.mem_outputs,
     Cslib.Language.Channel.IsRightDecodableLeOmega.isAdmissibleForTail,
     Cslib.Language.Channel.isPChannel_timedInsertion,
     Cslib.Language.Channel.isPChannel_onesLateEven,
