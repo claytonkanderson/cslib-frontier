@@ -35,7 +35,10 @@ register_result "sid-channel-correcting-decidable" where
   review := .recorded
   scope := "Theorem 4.2 (p. 535) says that for any finite K ⊆ X⁺ and any SID channel γ it is \
     decidable whether K is (γ, *)-correcting; the chapter cites [70], not consulted, and the \
-    proof here is original. Proved for every SID channel Channel.sid bs of ChannelsSID.lean \
+    proof here is original. Channel.sid is our own reading of the informal description on \
+    p. 534 (the formal semantics is in [59], not consulted); it also allows insertions before \
+    the first and after the last symbol, which does not change which K are correcting. Proved \
+    for every SID channel Channel.sid bs of ChannelsSID.lean \
     (substitutions, insertions and deletions, any list of bounds; m < l is not needed) and η = \
     *, for a Finset K over any alphabet with decidable equality (no finiteness of the alphabet \
     is assumed: inserted and substituted symbols are retracted to the symbols of K and default, \
