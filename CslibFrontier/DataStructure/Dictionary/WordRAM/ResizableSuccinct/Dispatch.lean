@@ -612,7 +612,8 @@ noncomputable abbrev rBase : Fin rEpoch := eReg 0
 noncomputable abbrev rTag : Fin rEpoch := eReg 2
 /-- Input key register `3` (`u.val`). -/
 noncomputable abbrev rArgU : Fin rEpoch := eReg 3
-/-- Input value register `4` (`v` for `insert`, `0` otherwise). -/
+/-- Input value register `4` (`v` for `insert`; `encode` writes `0` on `.query` / `.delete`, while
+`argMatch` and `inEpochOpCode` ignore it on those operations). -/
 noncomputable abbrev rArgV : Fin rEpoch := eReg 4
 /-- Output presence tag register `5` (`0` = `none`, `1` = `some`). -/
 noncomputable abbrev rOutTag : Fin rEpoch := eReg 5
@@ -645,12 +646,12 @@ noncomputable def encode {U : ℕ} (base : ℕ) : Dynamic.Op U → Fin rEpoch �
     if r = rBase then base else if r = rTag then 2 else if r = rArgU then u.val else 0
 
 /-- Argument-matching predicate for callers of `inEpochOpCode` at epoch base `base`: pins
-`rBase = base`, `rTag`, `rArgU`, and `rArgV` (`v` on `.insert`, `0` on `.query` / `.delete`). -/
+`rBase = base`, `rTag`, `rArgU`, and (on `.insert`) `rArgV`. -/
 @[expose]
 noncomputable def argMatch {U : ℕ} (base : ℕ) : Dynamic.Op U → (Fin rEpoch → ℕ) → Prop
-  | .query u, regs => regs rBase = base ∧ regs rTag = 0 ∧ regs rArgU = u.val ∧ regs rArgV = 0
+  | .query u, regs => regs rBase = base ∧ regs rTag = 0 ∧ regs rArgU = u.val
   | .insert u v, regs => regs rBase = base ∧ regs rTag = 1 ∧ regs rArgU = u.val ∧ regs rArgV = v
-  | .delete u, regs => regs rBase = base ∧ regs rTag = 2 ∧ regs rArgU = u.val ∧ regs rArgV = 0
+  | .delete u, regs => regs rBase = base ∧ regs rTag = 2 ∧ regs rArgU = u.val
 
 /-- Output decoder reading `Option ℕ` from `(rOutTag, rOutVal)` for `.query` (`(0, 0)` for `none`,
 `(1, val)` for `some val`, rejecting non-boolean tags `≥ 2` and malformed `(0, nonZero)`) and `()`
@@ -687,14 +688,6 @@ private example :
     ¬argMatch 16 (.delete (⟨0, by decide⟩ : Fin 4))
       (encode 0 (.delete (⟨0, by decide⟩ : Fin 4))) := by
   dsimp only [argMatch, encode]; decide +kernel
-private example :
-    ¬argMatch 16 (.query (⟨0, by decide⟩ : Fin 4))
-      (fun r => if r.val = 0 then 16 else if r.val = 4 then 9 else 0) := by
-  dsimp only [argMatch]; decide +kernel
-private example :
-    ¬argMatch 16 (.delete (⟨0, by decide⟩ : Fin 4))
-      (fun r => if r.val = 0 then 16 else if r.val = 2 then 2 else if r.val = 4 then 9 else 0) := by
-  dsimp only [argMatch]; decide +kernel
 private example : decode (.query (⟨0, by decide⟩ : Fin 4)) (fun _ => 0) = some none := rfl
 private example :
     decode (.query (⟨0, by decide⟩ : Fin 4))
@@ -1294,7 +1287,7 @@ private theorem inEpochBranch_spec {U V w N n n_init base : ℕ}
   obtain ⟨henv, hfit_off, hfit1⟩ := compEpochEnv_of_store hs hn hev hfr hsplit
   cases o with
   | query u =>
-    obtain ⟨_, htag, _, _⟩ := harg
+    obtain ⟨_, htag, _⟩ := harg
     dsimp only [opKey]
     rw [htag, ite_eq_left rfl, ite_eq_left rfl]
     obtain ⟨s_fix, hinv, htot, hcpl⟩ := hsplit.coupled
@@ -1315,7 +1308,7 @@ private theorem inEpochBranch_spec {U V w N n n_init base : ℕ}
       inEpochInsertBody_spec u v hs hn hev hval hfr hL le_rfl hfit hsplit
     exact ⟨⟨hfit1, hsafe⟩, hpost⟩
   | delete u =>
-    obtain ⟨_, htag, _, _⟩ := harg
+    obtain ⟨_, htag, _⟩ := harg
     dsimp only [opKey]
     rw [htag, ite_eq_right (show (2 : ℕ) ≠ 0 by decide),
       ite_eq_right (show (2 : ℕ) ≠ 1 by decide), ite_eq_right (show (2 : ℕ) ≠ 0 by decide),
@@ -1416,7 +1409,9 @@ private theorem inEpochOp_active_spec {U V w N n n_init base : ℕ}
     Nat.le_trans (Nat.add_le_add_left (le_offCompItems_225 U w N) base)
       (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_of_eq hfr_pos.symm))
   have hu_eq : regs rArgU = (opKey o).val := by
-    cases o <;> exact harg.2.2.1
+    cases o with
+    | insert _ _ => exact harg.2.2.1
+    | query _ | delete _ => exact harg.2.2
   have hcp_fit := fits_mkCompParams (U := U) (V := V) (w := w) (N := N)
     henv.pos_w henv.le_U henv.lt_pow_U henv.le_pow_V hfit_off
   have hpre_eq : CompExtractQuotPre w (mkCompParams U V w N, (opKey o).val) (sMem s) :=
