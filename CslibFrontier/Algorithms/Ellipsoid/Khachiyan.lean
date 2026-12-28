@@ -476,10 +476,11 @@ private def gridSearchGo {r d : ℕ} (p : ℕ) (rowsA : Vector (Vector ℤ d) r)
           else
             fallback (rem' + 2) S X
 
-/-- Materialized integer-grid ellipsoid search over `2^p`-scaled state arrays `(S, X)` against
-precomputed inequalities `bNum[i] < bDen[i] * (rowsA[i] · X)`. Uses precision-doubling integer
-square roots, algebraic cancellation on sparse and coordinate cuts, and symmetric matrix updates,
-falling back to `fallback rem S X` if a nonzero cut yields a nonpositive quadratic form
+/-- Materialized integer-grid ellipsoid search over `2^p`-scaled state arrays `(S, X)` with
+precomputed violation check `bNum[i] < bDen[i] * (rowsA[i] · X)` (meaning row `i` is violated by
+`X`; a center is feasible when no row satisfies this strict inequality). Uses precision-doubling
+integer square roots, algebraic cancellation on sparse and coordinate cuts, and symmetric matrix
+updates, falling back to `fallback rem S X` if a nonzero cut yields a nonpositive quadratic form
 `aᵀ S a ≤ 0`. -/
 def gridSearch (p N : ℕ) (rowsA : Vector (Vector ℤ k) m)
     (bNum bDen : Vector ℤ m) (S : Vector (Vector ℤ k) k) (X : Vector ℤ k)
@@ -629,6 +630,103 @@ private theorem gridSearch_findViolatedAux_eq {r d : ℕ} (rowsA : Vector (Vecto
     · simp only [idx, hc, decide_false]
       exact ih (Nat.le_of_succ_le hrem)
 
+/-- The new shape entry in fixed point in dimension `n`, from the old entry `s`, `v i`, `v j` and
+`σ`: `⌊(2n² + 3)((n + 1) σ s - 2 v i v j) / (2n²(n + 1) σ)⌋`. -/
+@[expose] def newEntry (n σ vi vj s : ℤ) : ℤ :=
+  (2 * n ^ 2 + 3) * ((n + 1) * σ * s - 2 * vi * vj) / (2 * n ^ 2 * (n + 1) * σ)
+
+/-- The new center coordinate in fixed point in dimension `n`, from the old coordinate `x`, `v i`,
+`σ` and `twoP = 2ᵖ`: `x ∓ Nat.sqrt ⌊2ᵖ v i² / ((n + 1)² σ)⌋`, with `+` when `v i < 0`. -/
+@[expose] def newCenter (twoP n σ x vi : ℤ) : ℤ :=
+  let t : ℤ := Nat.sqrt (twoP * vi ^ 2 / ((n + 1) ^ 2 * σ)).toNat
+  if vi < 0 then x + t else x - t
+
+private theorem newEntry_comm (n σ vi vj s : ℤ) :
+    newEntry n σ vi vj s = newEntry n σ vj vi s := by
+  unfold newEntry
+  congr 2
+  ring
+
+omit [DecidableEq ι] in
+/-- Matrix-vector multiplication on the `2⁻ᵖ` grid scales integer `mulVec` by `2⁻ᵖ`. -/
+theorem mulVec_div_two_pow (p : ℕ) (S : Matrix ι ι ℤ) (a : ι → ℤ) :
+    (of fun i j => (S i j : ℚ) / 2 ^ p) *ᵥ (fun j => (a j : ℚ)) =
+      fun i => ((S *ᵥ a) i : ℚ) / 2 ^ p := by
+  ext i
+  simp only [mulVec, dotProduct, of_apply, Int.cast_sum, Int.cast_mul, Finset.sum_div]
+  exact Finset.sum_congr rfl fun j _ => by ring
+
+omit [DecidableEq ι] in
+/-- Rational dot product against a `2⁻ᵖ`-scaled integer vector scales the integer dot product. -/
+theorem dotProduct_div_two_pow (p : ℕ) (a v : ι → ℤ) :
+    (fun i => (a i : ℚ)) ⬝ᵥ (fun i => (v i : ℚ) / 2 ^ p) = ((a ⬝ᵥ v : ℤ) : ℚ) / 2 ^ p := by
+  simp only [dotProduct, Int.cast_sum, Int.cast_mul, Finset.sum_div, mul_div_assoc]
+
+omit [DecidableEq ι] in
+/-- An integer-scaled violation check `num * 2ᵖ < den * ∑ j, a j * X j` agrees with the rational
+check `num / den < ∑ j, a j * (X j / 2ᵖ)`. -/
+theorem scaled_lt_iff_div_lt_sum (p : ℕ) {num : ℤ} {den : ℕ} (hden : 0 < den)
+    (a X : ι → ℤ) :
+    num * (2 : ℤ) ^ p < (den : ℤ) * ∑ j, a j * X j ↔
+      (num : ℚ) / den < ∑ j, (a j : ℚ) * ((X j : ℚ) / 2 ^ p) := by
+  have hden' : (0 : ℚ) < den := by exact_mod_cast hden
+  have h2 : (0 : ℚ) < 2 ^ p := by positivity
+  have hs : ∑ j, (a j : ℚ) * ((X j : ℚ) / 2 ^ p) = ((∑ j, a j * X j : ℤ) : ℚ) / 2 ^ p :=
+    dotProduct_div_two_pow p a X
+  rw [hs, div_lt_div_iff₀ hden' h2, mul_comm _ (den : ℚ)]
+  exact ⟨fun h => by exact_mod_cast h, fun h => by exact_mod_cast h⟩
+
+/-- Rounding the scaled rational shape update to `2⁻ᵖ` agrees with `newEntry`. -/
+theorem newEntry_div_two_pow (p : ℕ) {N : ℕ} (hN : 0 < N) {σ : ℤ} (hσ : 0 < σ)
+    (vi vj s : ℤ) :
+    (newEntry (N : ℤ) σ vi vj s : ℚ) / 2 ^ p =
+      Rat.roundDown (2 ^ p)
+        (((2 * (N : ℚ) ^ 2 + 3) / (2 * (N : ℚ) ^ 2)) *
+          ((s : ℚ) / 2 ^ p -
+            (2 / ((N : ℚ) + 1) / ((σ : ℚ) / 2 ^ p)) *
+              (((vi : ℚ) / 2 ^ p) * ((vj : ℚ) / 2 ^ p)))) := by
+  have hσQ : (0 : ℚ) < σ := by exact_mod_cast hσ
+  have hNQ : (0 : ℚ) < N := by exact_mod_cast hN
+  have h2 : (0 : ℚ) < 2 ^ p := by positivity
+  have hD : (0 : ℤ) < 2 * (N : ℤ) ^ 2 * ((N : ℤ) + 1) * σ := by positivity
+  simp only [newEntry, Rat.roundDown]
+  rw [← Cslib.ForMathlib.Rat.floor_intCast_div_intCast _ hD.le]
+  congr 2
+  push_cast
+  field_simp
+
+/-- Rounding the scaled rational center update to `2⁻ᵖ` agrees with `newCenter`. -/
+theorem newCenter_div_two_pow (p N : ℕ) {σ : ℤ} (hσ : 0 < σ) (x vi : ℤ) :
+    (newCenter (2 ^ p) (N : ℤ) σ x vi : ℚ) / 2 ^ p =
+      let u : ℚ := (vi : ℚ) / 2 ^ p / ((N : ℚ) + 1)
+      let t : ℚ := (Nat.sqrt ⌊u ^ 2 * 4 ^ p / ((σ : ℚ) / 2 ^ p)⌋₊ : ℚ) / 2 ^ p
+      if u < 0 then (x : ℚ) / 2 ^ p + t else (x : ℚ) / 2 ^ p - t := by
+  have hσQ : (0 : ℚ) < σ := by exact_mod_cast hσ
+  have h2 : (0 : ℚ) < 2 ^ p := by positivity
+  have hu : ((vi : ℚ) / 2 ^ p / ((N : ℚ) + 1) < 0) ↔ vi < 0 := by
+    rw [div_div, div_neg_iff]
+    refine ⟨?_, fun h => Or.inr ⟨by exact_mod_cast h, by positivity⟩⟩
+    rintro (⟨-, h⟩ | ⟨h, -⟩)
+    · exact absurd h (not_lt.2 (by positivity))
+    · exact_mod_cast h
+  have hfl : ⌊((vi : ℚ) / 2 ^ p / ((N : ℚ) + 1)) ^ 2 * 4 ^ p / ((σ : ℚ) / 2 ^ p)⌋₊ =
+      ((2 : ℤ) ^ p * vi ^ 2 / (((N : ℤ) + 1) ^ 2 * σ)).toNat := by
+    have hq : ((vi : ℚ) / 2 ^ p / ((N : ℚ) + 1)) ^ 2 * 4 ^ p / ((σ : ℚ) / 2 ^ p) =
+        (((2 : ℤ) ^ p * vi ^ 2 : ℤ) : ℚ) / ((((N : ℤ) + 1) ^ 2 * σ : ℤ) : ℚ) := by
+      rw [show (4 : ℚ) ^ p = 2 ^ p * 2 ^ p by rw [← mul_pow]; norm_num]
+      push_cast
+      field_simp
+    rw [hq, ← Int.floor_toNat, Cslib.ForMathlib.Rat.floor_intCast_div_intCast _ (by positivity)]
+  dsimp only [newCenter]
+  rw [hfl]
+  by_cases h : vi < 0
+  · simp only [h, hu.2 h, ↓reduceIte]
+    push_cast
+    ring
+  · simp only [h, mt hu.1 h, ↓reduceIte]
+    push_cast
+    ring
+
 private theorem gridSearch_fastNewEntry_eq (d : ℕ) {σ : ℤ} (hσ : 0 < σ) (vi vj s : ℤ) :
     let n : ℤ := (d : ℤ)
     let twoN2 : ℤ := 2 * n * n
@@ -638,12 +736,12 @@ private theorem gridSearch_fastNewEntry_eq (d : ℕ) {σ : ℤ} (hσ : 0 < σ) (
     let n1σ : ℤ := n1 * σ
     let denomS : ℤ := twoN2 * n1σ
     gridFastNewEntry twoN2 numScale n1 twoN2N1 σ n1σ denomS vi vj s =
-      (2 * n ^ 2 + 3) * ((n + 1) * σ * s - 2 * vi * vj) / (2 * n ^ 2 * (n + 1) * σ) := by
+      newEntry n σ vi vj s := by
   intro n twoN2 numScale n1 twoN2N1 n1σ denomS
   have hn1σ : (0 : ℤ) < (n + 1) * σ := mul_pos (by positivity) hσ
   have hcancel : ∀ a b : ℤ, (σ * a) / (σ * b) = a / b := fun a b =>
     Int.mul_ediv_mul_of_pos a b hσ
-  unfold gridFastNewEntry
+  unfold gridFastNewEntry newEntry
   simp only [twoN2, numScale, n1, twoN2N1, n1σ, denomS, Bool.or_eq_true, beq_iff_eq]
   split_ifs with h0 hs hvi hvim hvj hvjm hs0
   · rw [hs]
@@ -674,10 +772,9 @@ private theorem gridSearch_fastNewCenter_eq (p d : ℕ) {σ : ℤ} (hσ : 0 < σ
     let σNat : ℕ := σ.toNat
     let denomCNat : ℕ := n1SqNat * σNat
     gridFastNewCenter p n1SqNat σNat denomCNat x vi =
-      let t : ℤ := Nat.sqrt ((2 : ℤ) ^ p * vi ^ 2 / (((d : ℤ) + 1) ^ 2 * σ)).toNat
-      if vi < 0 then x + t else x - t := by
+      newCenter (2 ^ p) (d : ℤ) σ x vi := by
   intro n1SqNat σNat denomCNat
-  unfold gridFastNewCenter
+  unfold gridFastNewCenter newCenter
   dsimp only
   by_cases h0 : vi = 0
   · simp [h0]
@@ -763,12 +860,8 @@ private theorem gridSearch_zero_row_false {r d : ℕ} (rowsA : Vector (Vector �
     Vector (Vector ℤ k) k × Vector ℤ k :=
   let v : Fin k → ℤ := fun r => ∑ c : Fin k, S[r][c] * a[c]
   let σ : ℤ := ∑ r : Fin k, a[r] * v r
-  (Vector.ofFn fun r => Vector.ofFn fun c =>
-      (2 * (k : ℤ) ^ 2 + 3) * (((k : ℤ) + 1) * σ * S[r][c] - 2 * v r * v c) /
-        (2 * (k : ℤ) ^ 2 * ((k : ℤ) + 1) * σ),
-   Vector.ofFn fun r =>
-      let t : ℤ := Nat.sqrt ((2 : ℤ) ^ p * (v r) ^ 2 / (((k : ℤ) + 1) ^ 2 * σ)).toNat
-      if v r < 0 then X[r] + t else X[r] - t)
+  (Vector.ofFn fun r => Vector.ofFn fun c => newEntry (k : ℤ) σ (v r) (v c) S[r][c],
+   Vector.ofFn fun r => newCenter (2 ^ p) (k : ℤ) σ X[r] (v r))
 
 private theorem gridSearch_step_pair_eq {d : ℕ} (p : ℕ) (a : Vector ℤ d)
     (S : Vector (Vector ℤ d) d) (X : Vector ℤ d) (isSymm : Bool)
@@ -801,23 +894,23 @@ private theorem gridSearch_step_pair_eq {d : ℕ} (p : ℕ) (a : Vector ℤ d)
     simp only [σ, gridSearch_dotRow_eq, σVal]
     exact Finset.sum_congr rfl fun r _ => by rw [hv_apply r]
   have hσ' : (0 : ℤ) < σVal := hσ_eq ▸ hσ
-  have hentry : ∀ r c : Fin d, entryFn r c =
-      (2 * (d : ℤ) ^ 2 + 3) * (((d : ℤ) + 1) * σVal * S[r][c] - 2 * vFn r * vFn c) /
-        (2 * (d : ℤ) ^ 2 * ((d : ℤ) + 1) * σVal) := fun r c => by
-    simp only [entryFn, hv_apply, hσ_eq]
-    exact gridSearch_fastNewEntry_eq d hσ' (vFn r) (vFn c) S[r][c]
+  have hentry : ∀ r c : Fin d, entryFn r c = newEntry (d : ℤ) σVal (vFn r) (vFn c) S[r][c] :=
+    fun r c => by
+      simp only [entryFn, hv_apply, hσ_eq]
+      exact gridSearch_fastNewEntry_eq d hσ' (vFn r) (vFn c) S[r][c]
   refine ⟨?_, ?_⟩
   · dsimp only [S', gridStep]
-    by_cases hsy : isSymm = true
-    · rw [ite_eq_left hsy, gridSearch_buildSymmRows_eq entryFn (fun r c => by
-        rw [hentry, hentry, hsymm hsy r c]
-        congr 2
-        ring) d le_rfl #[] (by simp) (fun _ h => absurd h (by omega))]
-      ext r hr c hc
-      simpa [Vector.getElem_ofFn, vFn, σVal] using hentry ⟨r, hr⟩ ⟨c, hc⟩
-    · rw [ite_eq_right hsy]
-      ext r hr c hc
-      simpa [Vector.getElem_ofFn, vFn, σVal] using hentry ⟨r, hr⟩ ⟨c, hc⟩
+    have hmat : (if isSymm then gridBuildSymmRows entryFn d le_rfl #[] (by simp)
+        else Vector.ofFn fun i => Vector.ofFn fun j => entryFn i j) =
+        Vector.ofFn fun i => Vector.ofFn fun j => entryFn i j := by
+      split_ifs with hsy
+      · exact gridSearch_buildSymmRows_eq entryFn (fun r c => by
+          rw [hentry, hentry, hsymm hsy r c, newEntry_comm]) d le_rfl #[] (by simp)
+          (fun _ h => absurd h (by omega))
+      · rfl
+    rw [hmat]
+    ext r hr c hc
+    simpa [Vector.getElem_ofFn, vFn, σVal] using hentry ⟨r, hr⟩ ⟨c, hc⟩
   · ext r hr
     simp only [X', gridStep, Vector.getElem_ofFn, hv_apply, hσ_eq]
     exact gridSearch_fastNewCenter_eq p d hσ' X[r] (vFn ⟨r, hr⟩)
@@ -886,8 +979,7 @@ private theorem gridSearch_go_eq {r d : ℕ} (p N : ℕ) (rowsA : Vector (Vector
             have hab : S[a.val][b.val] = S[b.val][a.val] := hsymm hsy a b
             rw [hstepEq]
             simp only [gridStep, Fin.getElem_fin, Vector.getElem_ofFn, hab]
-            congr 2
-            ring
+            exact newEntry_comm _ _ _ _ _
           · rw [ite_eq_right hσ, hsucc, hf]
 
 /-- `gridSearch` computes the same Boolean result as any abstract fixed-point search loop `loop`
@@ -1000,93 +1092,45 @@ private theorem toRatStored_injective {p : ℕ} {S₁ S₂ : Vector (Vector ℤ 
     exact_mod_cast (div_left_inj₀ h2).1 hr'
 
 private theorem violated_toRatStored (p : ℕ) (A : Matrix (Fin m) (Fin k) ℤ) (b : Fin m → ℚ)
-    (S : Vector (Vector ℤ k) k) (X : Vector ℤ k) :
+    (X : Vector ℤ k) :
     ((List.finRange m).find? fun idx =>
       decide ((b idx).num * ((1 <<< p : ℕ) : ℤ) <
         ((b idx).den : ℤ) * ∑ j : Fin k, A idx j * X[j])) =
-      violated A b (toRatStored p S X).toState.center := by
+      violated A b (fun j => (X[j] : ℚ) / 2 ^ p) := by
   unfold violated
   congr 1
   funext idx
-  have hden : (0 : ℚ) < (b idx).den := by exact_mod_cast (b idx).den_pos
-  have h2 : (0 : ℚ) < 2 ^ p := by positivity
-  have hsum : ∑ j : Fin k, (A idx j : ℚ) * ((X[j] : ℚ) / 2 ^ p) =
-      ((∑ j : Fin k, A idx j * X[j] : ℤ) : ℚ) / 2 ^ p := by
-    push_cast
-    rw [Finset.sum_div]
-    exact Finset.sum_congr rfl fun j _ => by ring
-  simp only [toRatStored, StoredState.toState, Fin.getElem_fin, Vector.getElem_ofFn]
-  refine decide_eq_decide.2 ?_
-  conv_rhs => rw [← Rat.num_div_den (b idx)]
-  have hsum' : ∑ j : Fin k, (A idx j : ℚ) * ((X[j.val] : ℚ) / 2 ^ p) =
-      ((∑ j : Fin k, A idx j * X[j] : ℤ) : ℚ) / 2 ^ p := by
-    simpa [Fin.getElem_fin] using hsum
-  rw [hsum', div_lt_div_iff₀ hden h2, mul_comm _ ((b idx).den : ℚ)]
-  have hcast : (((b idx).num * ((1 <<< p : ℕ) : ℤ) : ℤ) : ℚ) = (b idx).num * 2 ^ p := by
-    rw [Int.cast_mul, Int.cast_natCast, Nat.shiftLeft_eq]
+  have h2p : ((1 <<< p : ℕ) : ℤ) = (2 : ℤ) ^ p := by
+    rw [Nat.shiftLeft_eq]
     push_cast
     ring
-  rw [← hcast, ← Int.cast_natCast (R := ℚ) (b idx).den, ← Int.cast_mul, Int.cast_lt]
-  simp only [Fin.getElem_fin]
+  rw [h2p]
+  refine decide_eq_decide.2 ?_
+  simpa only [Rat.num_div_den] using
+    scaled_lt_iff_div_lt_sum p (num := (b idx).num) (b idx).den_pos (A idx) (fun j => X[j])
 
 private theorem ratStep_toRatStored_eq (p : ℕ) (S : Vector (Vector ℤ k) k) (X : Vector ℤ k)
     (a : Vector ℤ k) (hσ : (0 : ℤ) < ∑ r : Fin k, a[r] * ∑ c : Fin k, S[r][c] * a[c]) :
     StoredState.ofState (step p (toRatStored p S X).toState (fun j => ((a[j] : ℤ) : ℚ))) =
       toRatStored p (gridStep p S X a).1 (gridStep p S X a).2 := by
-  unfold gridStep
-  dsimp only
-  set v : Fin k → ℤ := fun r => ∑ c : Fin k, S[r][c] * a[c]
-  set σ : ℤ := ∑ r : Fin k, a[r] * v r
-  have hvDef : ∀ i : Fin k, ∑ c : Fin k, S[i.val][c.val] * a[c.val] = v i := fun _ => rfl
-  have hk0 : 0 < k := Nat.pos_of_ne_zero fun hk => by subst hk; simp [σ] at hσ
+  let SM : Matrix (Fin k) (Fin k) ℤ := of fun r c => S[r][c]
+  let aFn : Fin k → ℤ := fun c => a[c]
+  have hk0 : 0 < k := Nat.pos_of_ne_zero fun hk => by subst hk; simp at hσ
   have hvQ : (toRatStored p S X).toState.shape *ᵥ (fun j => ((a[j] : ℤ) : ℚ)) =
-      fun r => (v r : ℚ) / 2 ^ p := by
-    ext r
-    simp only [toRatStored, StoredState.toState, mulVec, dotProduct, of_apply,
-      Fin.getElem_fin, Vector.getElem_ofFn, v, Int.cast_sum, Int.cast_mul, Finset.sum_div]
-    exact Finset.sum_congr rfl fun c _ => by ring
-  have hσQ : (fun j => ((a[j] : ℤ) : ℚ)) ⬝ᵥ (fun r => (v r : ℚ) / 2 ^ p) = (σ : ℚ) / 2 ^ p := by
-    simp only [dotProduct, σ, Int.cast_sum, Int.cast_mul, Finset.sum_div, mul_div_assoc]
-  have hσR : (0 : ℚ) < σ := by exact_mod_cast hσ
-  have hkR : (0 : ℚ) < k := by exact_mod_cast hk0
-  have h2 : (0 : ℚ) < 2 ^ p := by positivity
-  have hD : (0 : ℤ) < 2 * (k : ℤ) ^ 2 * ((k : ℤ) + 1) * σ := by positivity
+      fun r => ((SM *ᵥ aFn) r : ℚ) / 2 ^ p := by
+    simpa [toRatStored, StoredState.toState, SM, aFn] using mulVec_div_two_pow p SM aFn
+  have hσQ : (fun j => ((a[j] : ℤ) : ℚ)) ⬝ᵥ (fun r => ((SM *ᵥ aFn) r : ℚ) / 2 ^ p) =
+      ((aFn ⬝ᵥ (SM *ᵥ aFn) : ℤ) : ℚ) / 2 ^ p := dotProduct_div_two_pow p aFn (SM *ᵥ aFn)
   apply congrArg₂ StoredState.mk
   · ext r hr c hc
-    simp only [step, Vector.getElem_ofFn, shapeQ, map_apply, Rat.roundDown, Fintype.card_fin,
-      hvQ, hσQ]
-    simp only [Fin.getElem_fin, Vector.getElem_ofFn, hvDef]
-    rw [← Cslib.ForMathlib.Rat.floor_intCast_div_intCast _ hD.le]
-    congr 2
-    simp only [Matrix.smul_apply, Matrix.sub_apply, vecMulVec_apply, toRatStored,
-      StoredState.toState, of_apply, Fin.getElem_fin, Vector.getElem_ofFn, smul_eq_mul]
-    push_cast
-    field_simp
+    simp only [step, gridStep, shapeQ, map_apply, Matrix.smul_apply, Matrix.sub_apply,
+      vecMulVec_apply, smul_eq_mul, Fintype.card_fin, Vector.getElem_ofFn, hvQ, hσQ]
+    simpa [toRatStored, StoredState.toState, SM, aFn, mulVec, dotProduct] using
+      (newEntry_div_two_pow p hk0 hσ ((SM *ᵥ aFn) ⟨r, hr⟩) ((SM *ᵥ aFn) ⟨c, hc⟩) S[r][c]).symm
   · ext r hr
-    simp only [step, Vector.getElem_ofFn, centerQ, Fintype.card_fin, hvQ, hσQ]
-    simp only [toRatStored, StoredState.toState, Fin.getElem_fin, Vector.getElem_ofFn, hvDef]
-    have hu : ((v ⟨r, hr⟩ : ℚ) / 2 ^ p / ((k : ℚ) + 1) < 0) ↔ v ⟨r, hr⟩ < 0 := by
-      rw [div_div, div_neg_iff]
-      refine ⟨?_, fun h => Or.inr ⟨by exact_mod_cast h, by positivity⟩⟩
-      rintro (⟨-, h⟩ | ⟨h, -⟩)
-      · exact absurd h (not_lt.2 (by positivity))
-      · exact_mod_cast h
-    have hfl : ⌊((v ⟨r, hr⟩ : ℚ) / 2 ^ p / ((k : ℚ) + 1)) ^ 2 * 4 ^ p / ((σ : ℚ) / 2 ^ p)⌋₊ =
-        ((2 : ℤ) ^ p * (v ⟨r, hr⟩) ^ 2 / (((k : ℤ) + 1) ^ 2 * σ)).toNat := by
-      have hq : ((v ⟨r, hr⟩ : ℚ) / 2 ^ p / ((k : ℚ) + 1)) ^ 2 * 4 ^ p / ((σ : ℚ) / 2 ^ p) =
-          (((2 : ℤ) ^ p * (v ⟨r, hr⟩) ^ 2 : ℤ) : ℚ) / ((((k : ℤ) + 1) ^ 2 * σ : ℤ) : ℚ) := by
-        rw [show (4 : ℚ) ^ p = 2 ^ p * 2 ^ p by rw [← mul_pow]; norm_num]
-        push_cast
-        field_simp
-      rw [hq, ← Int.floor_toNat, Cslib.ForMathlib.Rat.floor_intCast_div_intCast _ (by positivity)]
-    rw [hfl]
-    by_cases hv0 : v ⟨r, hr⟩ < 0
-    · simp only [hv0, hu.2 hv0, ↓reduceIte]
-      push_cast
-      ring
-    · simp only [hv0, mt hu.1 hv0, ↓reduceIte]
-      push_cast
-      ring
+    simp only [step, gridStep, centerQ, Fintype.card_fin, Vector.getElem_ofFn, hvQ, hσQ]
+    simpa [toRatStored, StoredState.toState, SM, aFn, mulVec, dotProduct] using
+      (newCenter_div_two_pow p k hσ X[r] ((SM *ᵥ aFn) ⟨r, hr⟩)).symm
 
 private def ratGridStep (p : ℕ) (S : Vector (Vector ℤ k) k) (X : Vector ℤ k) (a : Fin k → ℤ) :
     Vector (Vector ℤ k) k × Vector ℤ k :=
@@ -1148,8 +1192,8 @@ private theorem searchFromImpl_eq (p : ℕ) (A : Matrix (Fin m) (Fin k) ℤ) (b 
           have hvEq : ((List.finRange m).find? fun idx =>
               decide (bNum[idx] < bDen[idx] * ∑ j : Fin k, rowsA[idx][j] * X'[j])) =
               violated A b (toRatStored p S' X').toState.center := by
-            simpa [bNum, bDen, bVec, rowsA, twoP, Fin.getElem_fin] using
-              violated_toRatStored p A b S' X'
+            simpa [bNum, bDen, bVec, rowsA, twoP, toRatStored, StoredState.toState,
+              Fin.getElem_fin] using violated_toRatStored p A b X'
           rw [hvEq]
           cases hv : violated A b (toRatStored p S' X').toState.center with
           | none => simp [hv]
