@@ -22,7 +22,8 @@ block of factors at all times `(n, n')` at which `x w'` is received for `u w`, n
 times. This file refutes the remark for the P-channels of the channel model `Channel`, which acts
 on finite and right-infinite word schemata (`𝓘(X^{≤ω})`, `Channel.IsPChannel`), and proves what
 does hold. Remark 4.1 for P-channels in the sense of Definition 3.3, which act on `𝓘(X^♦)`,
-remains open here (see the limitation below).
+is refuted, with a different channel, in module ChannelSynchronizationFullPChannel (see the
+limitation below).
 
 The P-channel of the counterexample, `Channel.onesLateEven`, transmits every input unchanged at
 any time, may insert words of `1`s into a nonempty input at the time of sending, and may insert
@@ -677,7 +678,9 @@ The hypothesis that `(x)(y)` is admissible for `(u)(v)` holds, as `x y = 0 11 0^
 number of `1`s and is therefore only received at the time of sending.
 
 This does not refute the remark for P-channels in the sense of Definition 3.3, which act on
-`𝓘(X^♦)`: `onesLateEven` has no such extension (see the module documentation). -/
+`𝓘(X^♦)`: `onesLateEven` has no such extension (see the module documentation);
+`FullChannel.exists_isPChannel_not_isAdmissibleFor_of_isRightDecodable` does, with another
+channel. -/
 theorem exists_isPChannel_not_isAdmissibleFor_of_isRightDecodable {d : ℕ} (hd : 0 < d) :
     ∃ γ : Channel Bool, γ.IsPChannel ∧ ∃ K : Set (List Bool), γ.IsCorrecting K ∧
       (∀ d', 0 < d' → γ.IsRightDecodable K d') ∧
