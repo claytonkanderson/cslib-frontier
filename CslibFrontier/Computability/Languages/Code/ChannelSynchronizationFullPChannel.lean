@@ -304,7 +304,12 @@ The channel is `insertOnesEvenTail`, the code is `{0}`, and the data are `u = u'
 `x w' = 0 1 0^d 11` arises from `u w = 0^{d+1}` one time unit late, as it ends with an even
 number of `1`s, but `x = 01` never arises from `0` one time unit late. The hypothesis that
 `(x)(y)` is admissible for `(u)(v)` holds, as `x y = 0 1 0^d 1` ends with one `1` and is
-therefore only received at the time of sending. -/
+therefore only received at the time of sending.
+
+The counterexample is relative to the time convention of Definition 3.2 as printed (p. 523):
+every block of factors is checked at the times `(n, n')` of the whole words. The source warns
+that time is not physical time (p. 524); if the times of a block were shifted by its position,
+the hypothesis that `(x)(y)` is admissible for `(u)(v)` would already fail. -/
 theorem exists_isPChannel_not_isAdmissibleFor_of_isRightDecodable {d : ℕ} (hd : 0 < d) :
     ∃ γ : FullChannel Bool, γ.IsPChannel ∧ ∃ K : Set (List Bool), γ.toChannel.IsCorrecting K ∧
       (∀ d', 0 < d' → γ.toChannel.IsRightDecodable K d') ∧
