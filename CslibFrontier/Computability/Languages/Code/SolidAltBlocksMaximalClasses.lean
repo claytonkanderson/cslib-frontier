@@ -33,8 +33,8 @@ prefix and suffix codes [JurgensenKonstantinidis1997, §11, pp. 594–595]:
   codes in `0⁺1⁺0⁺1⁺`;
 * Theorem 11.10(4): for a code `C = {0^{φ(j)} 1^j 0^i 1^{γ(i)} | j, i > 0}` of type `II`, `φ` is
   recursive iff `γ` is recursive iff `C` is recursively enumerable iff `C` is recursive;
-* Theorem 11.10(6): there is a maximal solid code in `0⁺1⁺0⁺1⁺` that is not recursively
-  enumerable;
+* Theorem 11.10(6): there is a maximal solid code in `0⁺1⁺0⁺1⁺` of type `II` and of the form
+  of (4) that is not recursively enumerable;
 * Theorem 11.11: if `C` is infinite, then `C = PS` with `P, S ⊆ 0⁺1⁺`, `P` a suffix code and `S`
   a prefix code, which are both infinite for type `II`, `P` finite and `S` infinite for type
   `IF`, and `P` infinite and `S` finite for type `FI`.
@@ -1073,14 +1073,19 @@ theorem tfae_computable_of_maximal_isSolid {C : Set (List α)} {φ γ : ℕ → 
   tfae_finish
 
 /-- **[JurgensenKonstantinidis1997, §11, Theorem 11.10(6), p. 595]** Over the alphabet `{a, b}`,
-there is a maximal solid code in `a⁺b⁺a⁺b⁺` that is not recursively enumerable. The source
-refers to [55]; this proof is original: the code `{a^{φ(j)} b^j a^i b^{γ(i)}}` with
+there is a maximal solid code in `a⁺b⁺a⁺b⁺` that is not recursively enumerable. As in the
+standing assumption of Theorem 11.10(4)–(6), it is of type `II` (a condition on the sets `N_k`
+only, so it holds for all `f`, `g`) and of the form `C = {a^{φ(j)} b^j a^i b^{γ(i)} | 0 < j, 0 < i}`
+with positive `φ`, `γ` and `γ(i) = min {l > 0 | i < φ(l)}`. The source refers to [55]; this proof
+is original: the code with
 `φ(j) = 2j + 1 + [the program with index j halts on 0]` and `γ(i) = min {l > 0 | i < φ(l)}` is
 maximal (Theorem 11.9), and by Theorem 11.10(4) it is r.e. only if `φ`, and with it the halting
 problem, is computable. -/
 theorem exists_maximal_isSolid_not_rePred (hab : a ≠ b) (hX : ∀ c : α, c = a ∨ c = b) :
     ∃ C : Set (List α), Maximal IsSolid C ∧ ¬ REPred (· ∈ C) ∧
-      ∀ w ∈ C, ∃ m j i n, 0 < m ∧ 0 < j ∧ 0 < i ∧ 0 < n ∧ w = altBlockWord a b m [j, i] n := by
+      (∀ f g, NonExtendableType.II.Holds (blockShapes a b C) f g) ∧
+      ∃ φ γ : ℕ → ℕ, (∀ j, 0 < φ j) ∧ (∀ i, 0 < γ i) ∧ (∀ i l, 0 < l → (γ i ≤ l ↔ i < φ l)) ∧
+        ∀ w, w ∈ C ↔ ∃ j i, 0 < j ∧ 0 < i ∧ w = altBlockWord a b (φ j) [j, i] (γ i) := by
   classical
   let s : ℕ → ℕ := fun n =>
     if ((Denumerable.ofNat Nat.Partrec.Code n).eval 0).Dom then 1 else 0
@@ -1096,25 +1101,24 @@ theorem exists_maximal_isSolid_not_rePred (hab : a ≠ b) (hX : ∀ c : α, c = 
   have hφ : ∀ j, 0 < φ j := fun j => by dsimp only [φ]; omega
   have hγ : ∀ i, 0 < Nat.find (hunb i) := fun i => (Nat.find_spec (hunb i)).1
   have hR : ∀ j i : ℕ, (0 < j ∧ 0 < i) → 0 < j ∧ 0 < i := fun _ _ h => h
-  obtain ⟨hτ, hτ'⟩ := II_pairCode_of_le_iff (a := a) (b := b) hab hφ hγ fun i l hl =>
+  have hgal : ∀ i l, 0 < l → (Nat.find (hunb i) ≤ l ↔ i < φ l) := fun i l hl =>
     ⟨fun h => (Nat.find_spec (hunb i)).2.trans_le (hmono h), fun h => Nat.find_min' _ ⟨hl, h⟩⟩
+  obtain ⟨hτ, hτ'⟩ := II_pairCode_of_le_iff (a := a) (b := b) hab hφ hγ hgal
   have hmax := maximal_isSolid_pairCode hab hX hR hφ hγ hτ hτ'
   have hCφγ : ∀ w, w ∈ pairCode a b (fun j i => 0 < j ∧ 0 < i) φ (fun i => Nat.find (hunb i)) ↔
       ∃ j i, 0 < j ∧ 0 < i ∧ w = altBlockWord a b (φ j) [j, i] (Nat.find (hunb i)) := fun w =>
     ⟨fun ⟨j, i, h, e⟩ => ⟨j, i, h.1, h.2, e⟩, fun ⟨j, i, hj, hi, e⟩ => ⟨j, i, ⟨hj, hi⟩, e⟩⟩
-  refine ⟨_, hmax, fun hre => ?_, ?_⟩
-  · have hφc : Computable φ := ((tfae_computable_of_maximal_isSolid hmax
-      (pairCode_subset hR hφ hγ) hCφγ).out 3 1).1 hre
-    refine ComputablePred.halting_problem 0 ((ComputablePred.eq (hφc.comp Computable.encode)
-      ((Primrec.nat_add.comp (Primrec.nat_double.comp Primrec.encode)
-        (Primrec.const 2)).to_comp)).of_eq fun c => ?_)
-    dsimp only [φ, s]
-    rw [Denumerable.ofNat_encode]
-    split_ifs with h
-    · exact ⟨fun _ => h, fun _ => by omega⟩
-    · exact ⟨fun e => by omega, fun h' => absurd h' h⟩
-  · rintro _ ⟨j, i, h, rfl⟩
-    exact ⟨_, _, _, _, hφ j, h.1, h.2, hγ i, rfl⟩
+  refine ⟨_, hmax, fun hre => ?_, fun _ _ => hτ, φ, _, hφ, hγ, hgal, hCφγ⟩
+  have hφc : Computable φ := ((tfae_computable_of_maximal_isSolid hmax
+    (pairCode_subset hR hφ hγ) hCφγ).out 3 1).1 hre
+  refine ComputablePred.halting_problem 0 ((ComputablePred.eq (hφc.comp Computable.encode)
+    ((Primrec.nat_add.comp (Primrec.nat_double.comp Primrec.encode)
+      (Primrec.const 2)).to_comp)).of_eq fun c => ?_)
+  dsimp only [φ, s]
+  rw [Denumerable.ofNat_encode]
+  split_ifs with h
+  · exact ⟨fun _ => h, fun _ => by omega⟩
+  · exact ⟨fun e => by omega, fun h' => absurd h' h⟩
 
 end Recursive
 

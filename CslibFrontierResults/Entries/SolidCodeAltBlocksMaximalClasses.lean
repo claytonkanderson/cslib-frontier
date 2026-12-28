@@ -81,7 +81,9 @@ register_result "maximal-solid-codes-two-or-four-blocks-recursive" where
     `II` follows from the form of `C`, and its `j, i ∈ ℕ` are read as positive, as in Theorem \
     11.8; the values `φ(0)`, `γ(0)` do not enter `C` and are arbitrary. Theorem 11.10(6), over \
     the alphabet `{a, b}`: there is a maximal solid code in `a⁺b⁺a⁺b⁺` that is not \
-    recursively enumerable; the witness `φ(j) = 2j + 1 + [program j halts on input 0]`, \
+    recursively enumerable, and it is of type `II` and of the form \
+    `{a^{φ(j)} b^j a^i b^{γ(i)} | 0 < j, 0 < i}` with `γ(i) = min {l > 0 | i < φ(l)}` (the \
+    standing assumption of (4)–(6)); the witness `φ(j) = 2j + 1 + [program j halts on input 0]`, \
     `γ(i) = min {l > 0 | i < φ(l)}` is not in the source. Not formalized: Theorem 11.10(5) \
     (infinitely many context-sensitive, non-context-free maximal solid codes), which needs a \
     context-sensitive grammar for a code with a non-linear exponent. The chapter credits \
