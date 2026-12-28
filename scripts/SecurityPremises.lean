@@ -234,6 +234,15 @@ scanned (`CslibFrontier`) modules are loaded first and premises are written from
 environment before context (`<dir>\t<module>`) modules are merged in for `--assumptions` and
 `--reductions`, using the same inputs as the three standalone checks. All listed library modules
 are read in full, including proof-only imports and the private parts of split modules.
+
+**Changed-module scope directives.** In default, `--reductions`, and `--bundle` modes, standard
+input may also include `scope_mode\t1` (enabling scoped mode even when no modules are in scope; any
+other `scope_mode` line is rejected) and zero or more `scope\t<module>` lines. When scoped mode is
+enabled, the full module environment is still loaded, premise scanning restricts to the scoped
+modules, reduction scanning restricts to modules reachable for those modules and active `via`
+requests (emitting `"skipped": true` marker rows for untouched `via` requests whose declarations
+all exist), `--assumptions` remains whole-library, and scoped summary rows add `"scoped": true`
+and `"scope_modules": [...]`.
 -/
 open Lean
 
@@ -808,13 +817,16 @@ def readInput (libDir : System.FilePath) :
     if line.isEmpty then break
     let raw := line.trimAscii.toString
     if raw.isEmpty then continue
-    if let "via" :: fields := raw.splitOn "\t" then
+    match raw.splitOn "\t" with
+    | "via" :: fields =>
       requests := requests.push fields.toArray
       continue
-    if let "scope_mode" :: _ := raw.splitOn "\t" then
+    | ["scope_mode", "1"] =>
       scopeEnabled := true
       continue
-    if let ["scope", mod] := raw.splitOn "\t" then
+    | "scope_mode" :: _ =>
+      throw <| IO.userError s!"invalid `scope_mode` directive `{raw}` (expected `scope_mode\\t1`)"
+    | ["scope", mod] =>
       scopeEnabled := true
       if !mod.isEmpty then
         let mn := mod.toName
@@ -823,11 +835,12 @@ def readInput (libDir : System.FilePath) :
           scopeModNames := scopeModNames.push mn
           scopeRaw := scopeRaw.push mod
       continue
-    let (dir, mod, scan) := match raw.splitOn "\t" with
-      | [dir, mod] => ((dir : System.FilePath), mod, false)
-      | _ => (libDir, raw, true)
-    specs := specs.push { index, dir, mod, scan }
-    index := index + 1
+    | [dir, mod] =>
+      specs := specs.push { index, dir := (dir : System.FilePath), mod, scan := false }
+      index := index + 1
+    | _ =>
+      specs := specs.push { index, dir := libDir, mod := raw, scan := true }
+      index := index + 1
   let scope? := if scopeEnabled then
     some { modules := scopeMods, moduleNames := scopeModNames, rawNames := scopeRaw }
   else
@@ -1053,7 +1066,7 @@ private unsafe def detachConstAux (m dn : Name) (scan : Bool)
     let (dn, det1) := (internNameAux c.name).run det
     let ((dc, thm?), det2) := (detachConstAux m dn spec.scan requestNames c).run det1
     det := det2
-    if recordScopeConsts then
+    if recordScopeConsts && inScope m dn then
       scopeConsts := scopeConsts.push dn
     if let some tv := thm? then
       inScopeTheorems := inScopeTheorems.push tv
@@ -2036,6 +2049,7 @@ unsafe def writeReductions (out : IO.FS.Stream) (env : Env) (mods : Array Scanne
   let mut activeRequests := requests
   let mut skippedRequests : Array (Array String) := #[]
   let mut directImporters? : Option (Std.HashMap Name (Array Name)) := none
+  let mut emitSet? : Option (Std.HashSet Name) := none
   match scope? with
   | none =>
     scannedModCount := mods.size
@@ -2056,7 +2070,8 @@ unsafe def writeReductions (out : IO.FS.Stream) (env : Env) (mods : Array Scanne
       seedDefs := seedDefs.insert m
     for mod in mods do
       if sc.modules.contains mod.name then
-        if mod.scopeConsts.any fun c => (env.consts[c]?).any (programResult env ·.type) then
+        if mod.scopeConsts.any fun c =>
+            inScope mod.name c && (env.consts[c]?).any (programResult env ·.type) then
           seedDefs := seedDefs.insert mod.name
     let mut pass1Mods : Std.HashSet Name := {}
     for m in sc.moduleNames do
@@ -2085,31 +2100,50 @@ unsafe def writeReductions (out : IO.FS.Stream) (env : Env) (mods : Array Scanne
       else
         stillSkipped := stillSkipped.push fields
     skippedRequests := stillSkipped
-    -- Pass 2: for every discovered reduction (and its transitive `parts` up to depth 4), scan
-    -- any remaining importers of its defining module so witnesses, wrappers, and `stated_in`
-    -- match the whole-library scan identically.
-    let mut targetMods : Std.HashSet Name := {}
-    let mut work : Array (Name × Nat) := #[]
+    -- Snapshot the reductions whose rows should be emitted in scoped mode (Pass-1 reductions and
+    -- resolved active `via` reductions) before Pass 2 adds out-of-scope `parts` into `stated`
+    -- for internal `wrappers` / `certificate?` lookup.
+    let mut emitSet : Std.HashSet Name := {}
+    let mut seenDepth : Std.HashMap Name Nat := {}
     let mut seenDecl : Std.HashSet Name := {}
+    let mut targetMods : Std.HashSet Name := {}
+    let mut frontier : Array Name := #[]
     for (r, _) in stated.toArray do
-      if !seenDecl.contains r then
+      emitSet := emitSet.insert r
+      unless seenDepth.contains r do
+        seenDepth := seenDepth.insert r 4
         seenDecl := seenDecl.insert r
-        work := work.push (r, 4)
+        if let some cm := env.moduleOf[r]? then
+          targetMods := targetMods.insert cm
+        frontier := frontier.push r
     for fields in activeRequests do
       if fields.size ≥ 2 then
         if let some r := resolveInModule env fields[0]! fields[1]! then
-          if !seenDecl.contains r then
+          emitSet := emitSet.insert r
+          unless seenDepth.contains r do
+            seenDepth := seenDepth.insert r 4
             seenDecl := seenDecl.insert r
-            work := work.push (r, 4)
-    while let some (c, depth) := work.back? do
-      work := work.pop
-      if let some cm := env.moduleOf[c]? then
-        targetMods := targetMods.insert cm
-      if depth > 0 then
-        for p in parts c do
-          if !seenDecl.contains p then
-            seenDecl := seenDecl.insert p
-            work := work.push (p, depth - 1)
+            if let some cm := env.moduleOf[r]? then
+              targetMods := targetMods.insert cm
+            frontier := frontier.push r
+    emitSet? := some emitSet
+    -- Pass 2: 4-round BFS from `emitSet` following only reducible `parts` edges (matching
+    -- `certificate? ... 4`), recording max remaining depth in `seenDepth` so shorter reducible
+    -- paths always expand shared parts, and scanning remaining importers of every reached
+    -- defining module so witnesses, wrappers, and `stated_in` match the whole-library scan.
+    for rem in [3, 2, 1, 0] do
+      if frontier.isEmpty then break
+      let mut nextFrontier : Array Name := #[]
+      for c in frontier do
+        if env.reducible.contains c then
+          for p in parts c do
+            if (seenDepth[p]?).all (· < rem) then
+              seenDepth := seenDepth.insert p rem
+              seenDecl := seenDecl.insert p
+              if let some pm := env.moduleOf[p]? then
+                targetMods := targetMods.insert pm
+              nextFrontier := nextFrontier.push p
+      frontier := nextFrontier
     let mut pass2Mods : Std.HashSet Name := {}
     for m in targetMods do
       for imp in importersOf directImporters m do
@@ -2134,6 +2168,8 @@ unsafe def writeReductions (out : IO.FS.Stream) (env : Env) (mods : Array Scanne
   let names (ns : Array Name) : Json :=
     toJson ((ns.map (privateToUserName · |>.toString)).qsort (· < ·))
   for (r, theorems) in stated.toArray.qsort (fun a b => a.1.lt b.1) do
+    if let some allowed := emitSet? then
+      unless allowed.contains r do continue
     let (kind, by_) := (certificate? env witnesses wrappers parts 4 r).getD ("", #[])
     let modules := theorems.filterMap fun t => (env.moduleOf.get? t).map (·.toString)
     out.putStrLn <| Json.compress <| Json.mkObj [
