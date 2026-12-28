@@ -47,7 +47,9 @@ register_result "homophonic-channel-neg-omega-zeta" where
     (word schemata of every index set; Y is inhabited), defines f-encodings of all word schemata \
     (Definition 5.1, the relation f ⊆ X × Y* given as a map into languages): a left-infinite \
     schema is encoded by left-infinite concatenations ending at position 0, a bi-infinite schema \
-    by the bi-infinite concatenations [φ], up to shift. Defines the channel γ_{g,f} on all word \
+    by the bi-infinite concatenations [φ], up to shift (faithful for non-erasing f: for erasing \
+    f the source's [φ] of a bi-infinite schema may be finite or one-sided, a case the \
+    definition does not model and no theorem here uses). Defines the channel γ_{g,f} on all word \
     schemata (Definition 5.2, g any map X → Y*, inputs and outputs taken at any time) and unique \
     η-decodability for η = −ω and η = ζ (Definition 5.3; for η = ζ the decoded schema is unique \
     up to shift, and for a map f it is IsUniquelyZetaDecodable). Proposition 5.1 on all word \
@@ -60,5 +62,7 @@ register_result "homophonic-channel-neg-omega-zeta" where
     proved too. The source asks for a bijection g onto an η-code; here injectivity is proved and \
     the η-code property is part of η-correcting. The case −ω is reduced to the case ω of \
     homophonic-channel-correcting by reversal; the case ζ is proved directly. Both proofs are \
-    original adaptations of the source's proof. Not formalized: the bounded index sets of \
+    original adaptations of the source's proof. Definition 4.1 (p. 531) lists no case η = ζ and \
+    is stated for P-channels; (γ_{g,f}, ζ)-correcting follows Theorem 5.2 as printed, for a \
+    channel that need not be a P-channel. Not formalized: the bounded index sets of \
     Definition 5.3."
