@@ -16,7 +16,6 @@ import CslibFrontier.Foundations.Algebra.FiniteMagnitude
 import Mathlib.Algebra.BigOperators.Fin
 import Mathlib.Algebra.Order.BigOperators.Ring.Finset
 import Mathlib.GroupTheory.Perm.Fin
-import Mathlib.Tactic.Ring
 
 /-!
 # Laplace expansion of the permanent
