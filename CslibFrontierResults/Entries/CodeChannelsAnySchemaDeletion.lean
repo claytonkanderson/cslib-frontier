@@ -19,8 +19,9 @@ register_result "deletion-channel-all-schemata-p0-p2-p3" where
   topic := "formal languages"
   sources := [
     { paper := JurgensenKonstantinidis1997,
-      theorem := "Theorem 4.1 (citing [59]): every SID channel is a P-channel",
-      locator := "Section 4, p. 535" }
+      theorem := "Theorem 4.1 (citing [59]): every SID channel is a P-channel; Definitions \
+        3.2 and 3.3 and condition 𝒫₁; the description of δ(m, l)",
+      locator := "Section 3, pp. 517, 519, 523–524; Section 4, pp. 534–535" }
   ]
   theorems := [
     Cslib.Language.FullChannel.isPChannel_deletion_iff,
@@ -59,7 +60,8 @@ register_result "deletion-channel-all-schemata-p0-p2-p3" where
     the times, is its own dual channel, and its part on bi-infinite instances is the existing \
     ZetaChannel.deletion. Proved: δ(m, l) is stationary, accepts every input and satisfies \
     𝒫₀ for m < l (not for l ≤ m), 𝒫₂ and 𝒫₃, so for m < l it is a P-channel exactly when it \
-    satisfies 𝒫₁ (isPChannel_deletion_iff). Not covered: 𝒫₁ for δ(m, l) on left-infinite and \
-    bi-infinite schemata, hence Theorem 4.1 itself for η ∈ {−ω, ζ}; the relation of the part \
-    of δ(m, l) on 𝓘(X^{≤ω}) to the existing Channel.deletion; SID channels other than δ(m, l); \
-    Definitions 4.2 and 4.3 and Theorem 4.3 for ≤−ω and ≤ζ."
+    satisfies 𝒫₁ (isPChannel_deletion_iff). Not covered: 𝒫₁ for δ(m, l) in this model, for \
+    any index set (the finite and right-infinite case is proved only for Channel.deletion, \
+    which is not linked to this model here), hence Theorem 4.1 itself for η ∈ {−ω, ζ}; the \
+    relation of the part of δ(m, l) on 𝓘(X^{≤ω}) to the existing Channel.deletion; SID \
+    channels other than δ(m, l); Definitions 4.2 and 4.3 and Theorem 4.3 for ≤−ω and ≤ζ."
