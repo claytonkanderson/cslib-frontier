@@ -391,6 +391,73 @@ theorem mem_starStates_append_singleton {x : List α} {c : α} {q : σ} :
 
 end DFA
 
+/-! ### A computable automaton for the star -/
+
+namespace Cslib.ForMathlib.DFA
+
+open Language
+
+variable {α : Type u} {σ : Type v} (M : _root_.DFA α σ) [DecidablePred (· ∈ M.accept)]
+  [DecidableEq σ]
+
+/-- One step of Yu's subset automaton for the star on finite sets of states
+(`DFA.mem_starStates_append_singleton`). -/
+@[expose] def starStep (S : Finset σ) (c : α) : Finset σ :=
+  S.image (M.step · c) ∪ if ∃ p ∈ S, M.step p c ∈ M.accept then {M.start} else ∅
+
+/-- Yu's subset automaton for the star [Yu1997, §5.1.2, proof of Theorem 5.4], computable on
+finite sets of states: `none` before the first letter, and afterwards the star states of the word
+read so far (`DFA.starStates`). -/
+@[expose] def starDFA : _root_.DFA α (Option (Finset σ)) where
+  step o c := some (starStep M (o.getD {M.start}) c)
+  start := none
+  accept := {o | o.elim True fun S => ∃ q ∈ S, q ∈ M.accept}
+
+/-- Acceptance in `starDFA M` is decidable. -/
+instance instDecidableMemAcceptStarDFA : DecidablePred (· ∈ (starDFA M).accept)
+  | none => isTrue trivial
+  | some S => inferInstanceAs (Decidable (∃ q ∈ S, q ∈ M.accept))
+
+private theorem coe_getD_eval_starDFA (x : List α) :
+    (((starDFA M).eval x).getD {M.start} : Set σ) = M.starStates x := by
+  induction x using List.reverseRecOn with
+  | nil => simp [starDFA, DFA.starStates_nil]
+  | append_singleton x c ih =>
+    rw [DFA.eval_append_singleton]
+    ext q
+    rw [DFA.mem_starStates_append_singleton, ← ih]
+    simp only [starDFA, Option.getD_some, starStep, Finset.coe_union, Finset.coe_image,
+      Set.mem_union, Set.mem_image, Finset.mem_coe]
+    split_ifs with h
+    · simp only [Finset.mem_singleton, h, and_true]
+    · simp only [Finset.notMem_empty, or_false, h, and_false]
+
+private theorem eval_starDFA_of_ne_nil {x : List α} (hx : x ≠ []) :
+    (starDFA M).eval x = some (((starDFA M).eval x).getD {M.start}) := by
+  obtain ⟨y, c, rfl⟩ := (List.eq_nil_or_concat' x).resolve_left hx
+  rw [DFA.eval_append_singleton]
+  rfl
+
+/-- `starDFA M` accepts the star of the language of `M`. -/
+theorem mem_accepts_starDFA {x : List α} : x ∈ (starDFA M).accepts ↔ x ∈ M.accepts∗ := by
+  rcases eq_or_ne x [] with rfl | hx
+  · exact ⟨fun _ => nil_mem_kstar _, fun _ => trivial⟩
+  rw [DFA.mem_accepts, eval_starDFA_of_ne_nil M hx]
+  change (∃ q ∈ _, q ∈ M.accept) ↔ _
+  simp only [← Finset.mem_coe, coe_getD_eval_starDFA]
+  constructor
+  · rintro ⟨q, ⟨u, v, rfl, hu, -, rfl⟩ | ⟨rfl, hx'⟩, hq⟩
+    · exact _root_.Language.append_mem_kstar hu (_root_.Language.mem_kstar_of_mem hq)
+    · exact hx'
+  · intro h
+    obtain ⟨S, rfl, hS⟩ := _root_.Language.mem_kstar_iff_exists_nonempty.mp h
+    obtain ⟨S', v, rfl⟩ := (List.eq_nil_or_concat' S).resolve_left (by rintro rfl; exact hx rfl)
+    have hv := hS v (by simp)
+    refine ⟨M.eval v, Or.inl ⟨S'.flatten, v, by simp, _root_.Language.mem_kstar.mpr
+      ⟨S', rfl, fun y hy => (hS y (by simp [hy])).1⟩, hv.2, rfl⟩, hv.1⟩
+
+end Cslib.ForMathlib.DFA
+
 /-! ### Tightness of the star bound -/
 
 namespace DFA.StarWitness
