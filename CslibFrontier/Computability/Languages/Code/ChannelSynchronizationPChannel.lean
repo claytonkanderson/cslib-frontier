@@ -8,7 +8,6 @@ module
 -- upstream: candidate
 
 public import CslibFrontier.Computability.Languages.Code.ChannelsSID
-public import CslibFrontier.Computability.Languages.Code.ChannelDecodingOmega
 public import CslibFrontier.Computability.Languages.Code.ChannelSynchronizationLeOmega
 import CslibFrontier.Foundations.Data.OmegaSequence.Flatten
 
@@ -20,8 +19,10 @@ hypotheses of Definition 4.4 (`η ∈ {*, ≤ω}`), if `K` is right `(γ, η)`-d
 factorization `(x)(w')` is `γ`-admissible for `(u)(w)`; the source assumes P-channels throughout
 §4 (Definition 3.3, p. 524). Admissibility (Definition 3.2, p. 523) asks the relation for every
 block of factors at all times `(n, n')` at which `x w'` is received for `u w`, not only at some
-times. This file shows that the remark fails for P-channels (source corrected), and proves what
-does hold.
+times. This file refutes the remark for the P-channels of the channel model `Channel`, which acts
+on finite and right-infinite word schemata (`𝓘(X^{≤ω})`, `Channel.IsPChannel`), and proves what
+does hold. Remark 4.1 for P-channels in the sense of Definition 3.3, which act on `𝓘(X^♦)`,
+remains open here (see the limitation below).
 
 The P-channel of the counterexample, `Channel.onesLateEven`, transmits every input unchanged at
 any time, may insert words of `1`s into a nonempty input at the time of sending, and may insert
@@ -29,17 +30,24 @@ words of `1`s of even length into a nonempty input one time unit late. For the c
 `u = u' = 0`, `x = 01`, `v = 0^d`, `y = 1 0^d 1`, `w = 0^d` and `w' = 1 0^d 1 1`, all hypotheses of
 Definition 4.4 hold, but `x w' = 0 11 0^d 11` is received one time unit late (two insertions of
 `11`), while `01` is never received one time unit late for `0`. That the channel is a P-channel
-holds for a family of such channels, `Channel.timedInsertion Q₀ Q₁`: `𝒫₁` holds because a late
-insertion is also an insertion at the time of sending (`Q₁ ⊆ Q₀`), so the output factorization
-of a late insertion can be chosen to split it into late insertions. The channels are built on the
-error patterns of the SID channels (`SIDPattern`).
+holds, on `𝓘(X^{≤ω})`, for a family of such channels, `Channel.timedInsertion Q₀ Q₁`: `𝒫₁`
+holds because a late insertion is also an insertion at the time of sending (`Q₁ ⊆ Q₀`), so the
+output factorization of a late insertion can be chosen to split it into late insertions. The
+channels are built on the error patterns of the SID channels (`SIDPattern`).
 
 Limitation: Definition 3.3 lets P-channels act on instances of all word types, including left-
 and bi-infinite ones (`𝓘(X^♦)`), while the channel model here (`Channel`) covers finite and
-right-infinite word schemata only. So `onesLateEven` is shown to be a P-channel on that model
-only; an extension to left- and bi-infinite inputs is not formalized, and it is not immediate:
-by `𝒫₁`, an output factorization must be admissible at every pair of times, so letting infinite
-inputs receive insertions at arbitrary offsets would break the finite blocks. The source notes
+right-infinite word schemata only. Since the P-channel appears existentially in the
+counterexample, restricting Definition 3.3 to `𝓘(X^{≤ω})` weakens the hypothesis on `γ`, so the
+counterexample refutes Remark 4.1 only for `Channel.IsPChannel`, not for Definition 3.3
+P-channels. Moreover `onesLateEven` has no extension to a Definition 3.3 P-channel on
+`𝓘(X^♦)` (argument not formalized here): `([01, 0] | [0, 0])` holds, so `𝒫₂` with left context
+`0^{-ω}` and right context `0^ω` gives `([0^{-ω} 0 1 0^ω, 0] | [0^ζ, 0])`; as `[0^ζ, m] = [0^ζ, 0]`
+for every `m`, this holds at every input time. `𝒫₁` for the factorization `⋯(0)(0)(0)⋯` of `0^ζ`
+over `{0}` gives an admissible factorization of the output whose factors are finite outputs of
+`0`, one of which contains the single `1`; admissibility on that factor at input time one less
+gives, by stationarity, `([φ'(j₀), 1] | [0, 0])` with an odd number of `1`s in `φ'(j₀)`,
+while one time unit late the channel keeps the parity of the number of `1`s. The source notes
 (p. 524) that time "should not be interpreted as physical time" and that insertion and deletion
 channels do not depend on the output time; channels that ignore times are likely the intended
 setting of the remark, but Definition 3.3 does not require it.
@@ -62,7 +70,8 @@ for `η = ≤ω`). All proofs and counterexamples here are original.
 * `Channel.isPChannel_timedInsertion`: `timedInsertion Q₀ Q₁` is a P-channel when `Q₀ λ`, `Q₁ λ`
   and `Q₁ ⊆ Q₀`.
 * `Channel.exists_isPChannel_not_isAdmissibleFor_of_isRightDecodable`: Remark 4.1 fails for
-  `η = *`: for every delay `d ≥ 1`, a P-channel, a `(γ, *)`-correcting code that is right
+  `η = *` over `Channel.IsPChannel` (`𝓘(X^{≤ω})`): for every delay `d ≥ 1`, a P-channel of that
+  model, a `(γ, *)`-correcting code that is right
   `(γ, *)`-decodable with every positive delay, and data with delay `d` for which `(x)(w')` is
   not `γ`-admissible for `(u)(w)`.
 * `Channel.exists_isPChannel_not_isAdmissibleForTail_of_isRightDecodableLeOmega`: the same for
@@ -653,8 +662,9 @@ private theorem not_late_zeroOne :
     have := count_true_mod_of_onesLateEven (n := 0) (by simp) h
     simp at this
 
-/-- **[JurgensenKonstantinidis1997, Remark 4.1] fails for P-channels** (source corrected,
-original counterexample). For every delay `d ≥ 1` there are a P-channel `γ` over `Bool`, a
+/-- **[JurgensenKonstantinidis1997, Remark 4.1] fails for the P-channels of the `𝓘(X^{≤ω})`
+model** (original counterexample). For every delay `d ≥ 1` there are a P-channel `γ` over `Bool`
+in the sense of `Channel.IsPChannel` (finite and right-infinite word schemata), a
 `(γ, *)`-correcting code `K` that is right `(γ, *)`-decodable with every positive delay, and
 data satisfying all hypotheses of Definition 4.4 with delay `d` for which `(x)(w')` is not
 `γ`-admissible for `(u)(w)`.
@@ -664,7 +674,10 @@ The channel is `onesLateEven`, the code is `{0}`, and the data are `u = u' = 0`,
 `x w' = 0 11 0^d 11` arises from `u w = 0^{d+1}` one time unit late, by inserting `11` twice, but
 `x = 01` never arises from `0` one time unit late, since the late insertions have even length.
 The hypothesis that `(x)(y)` is admissible for `(u)(v)` holds, as `x y = 0 11 0^d 1` has an odd
-number of `1`s and is therefore only received at the time of sending. -/
+number of `1`s and is therefore only received at the time of sending.
+
+This does not refute the remark for P-channels in the sense of Definition 3.3, which act on
+`𝓘(X^♦)`: `onesLateEven` has no such extension (see the module documentation). -/
 theorem exists_isPChannel_not_isAdmissibleFor_of_isRightDecodable {d : ℕ} (hd : 0 < d) :
     ∃ γ : Channel Bool, γ.IsPChannel ∧ ∃ K : Set (List Bool), γ.IsCorrecting K ∧
       (∀ d', 0 < d' → γ.IsRightDecodable K d') ∧
@@ -842,8 +855,8 @@ theorem isRightDecodableLeOmega_onesLateEven {d : ℕ} (hd : 0 < d) :
         rw [WordSchema.fin_append_inf, singleton_append_ωSequence, ← const_eq]
       rwa [this] at hxw
 
-/-- **[JurgensenKonstantinidis1997, Remark 4.1] fails for P-channels, `η = ≤ω`** (source
-corrected, original counterexample): the data of
+/-- **[JurgensenKonstantinidis1997, Remark 4.1] fails for the P-channels of the `𝓘(X^{≤ω})`
+model, `η = ≤ω`** (original counterexample): the data of
 `exists_isPChannel_not_isAdmissibleFor_of_isRightDecodable` also refute the remark for
 `η = ≤ω`, as `{0}` is `(γ, ≤ω)`-correcting and right `(γ, ≤ω)`-decodable with every positive
 delay. -/

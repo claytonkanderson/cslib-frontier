@@ -10,16 +10,18 @@ import CslibFrontierResults.Registry
 import CslibFrontier.Computability.Languages.Code.ChannelSynchronizationPChannel
 
 /-!
-# Collected results: Remark 4.1 fails for P-channels
+# Collected results: Remark 4.1 fails for the P-channels of the 𝓘(X^{≤ω}) model
 -/
 
 register_result "channel-remark-4-1-p-channel-counterexample" where
-  title := "Remark 4.1 fails for P-channels; it holds up to times over every channel"
+  title := "Remark 4.1 fails for the P-channels of the 𝓘(X^{≤ω}) channel model; it holds up to \
+    times over every channel"
   topic := "formal languages"
   original := true
   sources := [
     { paper := JurgensenKonstantinidis1997,
-      theorem := "Remark 4.1 (η ∈ {*, ≤ω}); source corrected",
+      theorem := "Remark 4.1 (η ∈ {*, ≤ω}), for P-channels restricted to finite and \
+        right-infinite word schemata",
       locator := "Section 3, pp. 523–524 (Definitions 3.2, 3.3, remark on time); \
         Section 4, p. 538; Section 2, p. 516" }
   ]
@@ -50,7 +52,8 @@ register_result "channel-remark-4-1-p-channel-counterexample" where
     the channel onesLateEven over Bool outputs every input unchanged at any time, and inserts \
     into a nonempty input words of 1s at the time of sending and words of 1s of even length one \
     time unit late. It is a P-channel (stationary, accepts every input, P0–P3 as formalized) \
-    on the channel model, which covers finite and right-infinite word schemata only, as is \
+    on the channel model 𝓘(X^{≤ω}) (Channel.IsPChannel), which covers finite and \
+    right-infinite word schemata only, as is \
     every timedInsertion Q₀ Q₁ with Q₀ λ, Q₁ λ and Q₁ ⊆ Q₀. The code {0} is (γ, *)- and \
     (γ, ≤ω)-correcting and right (γ, *)- and \
     (γ, ≤ω)-decodable with every positive delay; for every d ≥ 1, u = u' = 0, x = 01, v = 0^d \
@@ -66,12 +69,16 @@ register_result "channel-remark-4-1-p-channel-counterexample" where
     holds as stated: channel-synchronization-decodability for η = *, \
     Channel.IsRightDecodableLeOmega.isAdmissibleForTail for η = ≤ω (original proof). This \
     supersedes the open question in channel-remark-4-1-time-limitation, whose channel is not \
-    a P-channel. Limitation: Definition 3.3 lets P-channels act on instances of all word \
-    types, including left- and bi-infinite ones; onesLateEven is shown to be a P-channel on \
-    finite and right-infinite schemata only, and its extension to left- and bi-infinite \
-    inputs is not formalized. The extension is not immediate: P1 asks one output \
-    factorization to be admissible at every pair of times, so letting infinite inputs receive \
-    insertions at arbitrary offsets would break the finite blocks. The source notes (p. 524) \
+    a P-channel; it refutes the remark for Channel.IsPChannel only. Limitation: Definition 3.3 \
+    lets P-channels act on instances of all word types (𝓘(X^♦)), and since the P-channel \
+    occurs existentially, restricting it to finite and right-infinite schemata weakens the \
+    hypothesis: Remark 4.1 for Definition 3.3 P-channels stays open here. onesLateEven has no \
+    extension to a Definition 3.3 P-channel on 𝓘(X^♦) (argument in the module documentation, \
+    not formalized): from ([01, 0] | [0, 0]), P2 with contexts 0^{-ω} and 0^ω gives \
+    ([0^{-ω} 0 1 0^ω, 0] | [0^ζ, m]) for every m, since [0^ζ, m] does not depend on m; P1 for \
+    the factorization ⋯(0)(0)⋯ of 0^ζ and admissibility on the factor holding the 1, at input \
+    time one less, give ([z, 1] | [0, 0]) with an odd number of 1s in z, which onesLateEven \
+    excludes. The source notes (p. 524) \
     that time should not be interpreted as physical time and that insertion and deletion \
     channels do not depend on the output time; channels that ignore times are likely the \
     intended setting of the remark, but Definition 3.3 does not require it."
