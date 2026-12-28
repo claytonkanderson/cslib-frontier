@@ -44,7 +44,8 @@ quotient homomorphism and primitivity theorem:
   a block list (`IsBlockList`) permuted by `G` (`StringIso.PermutesBlocks`) with at least two
   equal-sized blocks (`two_le_length_blocksOf`, `length_block_mul`) and a preprimitive quotient
   action (`isPreprimitive_blocksOf`, `maxBlocks_spec`) proved by reusing
-  `Cslib.GroupTheory.Perm.isPreprimitive_blockOrbit_iff_maximal` and
+  `Cslib.GroupTheory.Perm.isPreprimitive_blockOrbit_iff_maximal`,
+  `Cslib.GroupTheory.Perm.isPreprimitive_of_equivariant`, and
   `Cslib.GroupTheory.Perm.isBlock_setOf_equiv_of_smul_invariant`.
 * **Block-index quotient homomorphism (`blockReps`, `blockIndexOf`, `blockMap`, `blockHom`):**
   computable block-representative and block-index lookups (`computableInPolyTime_blockReps`,
@@ -66,8 +67,9 @@ quotient homomorphism and primitivity theorem:
 
 ## Main results
 
-* `Cslib.Algorithms.GraphIsomorphism.Babai.Luks.closure_spec`: exact finest-invariant-partition
-  specification of `partitionClosure`.
+* `Cslib.Algorithms.GraphIsomorphism.Babai.Luks.stable_iff`, `coarser_iff`, `invRel_iff`,
+  `refines_iff`, `closure_spec`: pointwise characterizations of the partition predicates and the
+  exact finest-invariant-partition specification of `partitionClosure`.
 * `Cslib.Algorithms.GraphIsomorphism.Babai.Luks.maxLabels_spec`, `isBlockList_blocksOf`,
   `permutesBlocks_blocksOf`, `two_le_length_blocksOf`, `length_block_mul`, `blockHom_eq_one_iff`,
   `card_range_mul_card_blockKernel`, `isPreprimitive_blocksOf`, `maxBlocks_spec`: block-system
@@ -91,9 +93,10 @@ quotient homomorphism and primitivity theorem:
   program/cost layer with plain `List ℕ` label tables, `PointPair`/`ClosureState` `enc_structure`
   records, `List.findIdx`-based `blockIndexOf`, and native `Turing.MultiTapeTM.ComputableInPolyTime`
   certificates; reused `PermRep.lean`, `PermSizeBound`, `Cslib.GroupTheory.StringIso`, and
-  `Cslib.GroupTheory.Perm.{isPreprimitive_blockOrbit_iff_maximal,
-  isBlock_setOf_equiv_of_smul_invariant}` from `BlocksWreath.lean` to prove preprimitivity of the
-  maximal block quotient action.
+  `Cslib.GroupTheory.Perm.isPreprimitive_blockOrbit_iff_maximal`,
+  `Cslib.GroupTheory.Perm.isPreprimitive_of_equivariant`, and
+  `Cslib.GroupTheory.Perm.isBlock_setOf_equiv_of_smul_invariant` from `BlocksWreath.lean` to prove
+  preprimitivity of the maximal block quotient action.
 * [Babai2017GraphIsomorphism]: maximal block systems and Luks reduction primitives (tracking issue
   `https://github.com/cslib-community/cslib-frontier/issues/23324`).
 * [DixonMortimer1996]: block systems, imprimitivity, and primitive quotient actions.
@@ -300,17 +303,42 @@ def Stable (G : PermGroupGen) (pts : List ℕ) (cl : List ℕ) : Prop :=
   ∀ g ∈ G.gens, ∀ a ∈ pts, ∀ b ∈ pts,
     cl.getD a 0 = cl.getD b 0 → cl.getD (g.applyNat a) 0 = cl.getD (g.applyNat b) 0
 
+/-- Pointwise characterization of `Stable`. -/
+theorem stable_iff {G : PermGroupGen} {pts cl : List ℕ} :
+    Stable G pts cl ↔
+      ∀ g ∈ G.gens, ∀ a ∈ pts, ∀ b ∈ pts,
+        cl.getD a 0 = cl.getD b 0 → cl.getD (g.applyNat a) 0 = cl.getD (g.applyNat b) 0 :=
+  Iff.rfl
+
 /-- Label table `cl'` is coarser than `cl` on `pts`. -/
 def Coarser (pts : List ℕ) (cl cl' : List ℕ) : Prop :=
   ∀ a ∈ pts, ∀ b ∈ pts, cl.getD a 0 = cl.getD b 0 → cl'.getD a 0 = cl'.getD b 0
+
+/-- Pointwise characterization of `Coarser`. -/
+theorem coarser_iff {pts cl cl' : List ℕ} :
+    Coarser pts cl cl' ↔
+      ∀ a ∈ pts, ∀ b ∈ pts, cl.getD a 0 = cl.getD b 0 → cl'.getD a 0 = cl'.getD b 0 :=
+  Iff.rfl
 
 /-- `F` is a `G`-invariant equivalence relation on `pts`. -/
 def InvRel (G : PermGroupGen) (pts : List ℕ) (F : ℕ → ℕ → Prop) : Prop :=
   Equivalence F ∧ ∀ g ∈ G.gens, ∀ a ∈ pts, ∀ b ∈ pts, F a b → F (g.applyNat a) (g.applyNat b)
 
+/-- Pointwise characterization of `InvRel`. -/
+theorem invRel_iff {G : PermGroupGen} {pts : List ℕ} {F : ℕ → ℕ → Prop} :
+    InvRel G pts F ↔
+      Equivalence F ∧
+        ∀ g ∈ G.gens, ∀ a ∈ pts, ∀ b ∈ pts, F a b → F (g.applyNat a) (g.applyNat b) :=
+  Iff.rfl
+
 /-- Labels `cl` refine `F` on `pts`. -/
 def Refines (pts : List ℕ) (cl : List ℕ) (F : ℕ → ℕ → Prop) : Prop :=
   ∀ a ∈ pts, ∀ b ∈ pts, cl.getD a 0 = cl.getD b 0 → F a b
+
+/-- Pointwise characterization of `Refines`. -/
+theorem refines_iff {pts cl : List ℕ} {F : ℕ → ℕ → Prop} :
+    Refines pts cl F ↔ ∀ a ∈ pts, ∀ b ∈ pts, cl.getD a 0 = cl.getD b 0 → F a b :=
+  Iff.rfl
 
 section ClosureProofs
 
@@ -783,7 +811,8 @@ theorem isBlockPartition_blockSets {n : ℕ} {pts : List ℕ} {bs : List (List �
 
 /-- Generator-level label stability lifts to the entire generated subgroup `G.toSubgroupAt`. -/
 theorem stable_toSubgroupAt {n : ℕ} {G : PermGroupGen} {pts cl : List ℕ}
-    (hG_deg : G.deg = n) (hG : G.Valid) (hW : Win n G pts) (hst : Stable G pts cl)
+    (hG_deg : G.deg = n) (hG : G.Valid)
+    (hmaps : ∀ g ∈ G.gens, ∀ p ∈ pts, g.applyNat p ∈ pts) (hst : Stable G pts cl)
     {π : Perm (Fin n)} (hπ : π ∈ G.toSubgroupAt hG_deg hG) (a : Fin n) (ha : a.val ∈ pts) :
     (π a).val ∈ pts ∧
       ∀ b : Fin n, b.val ∈ pts → cl.getD a.val 0 = cl.getD b.val 0 →
@@ -801,7 +830,7 @@ theorem stable_toSubgroupAt {n : ℕ} {G : PermGroupGen} {pts cl : List ℕ}
       σ = g.toPermAt ((hG g hg).1.trans hG_deg) (hG g hg).2} ⊆ M := by
     rintro _ ⟨g, hg, rfl⟩ x hx
     rw [FinPerm.toPermAt_apply]
-    refine ⟨hW.maps g hg _ hx, fun y hy hxy => ?_⟩
+    refine ⟨hmaps g hg _ hx, fun y hy hxy => ?_⟩
     rw [FinPerm.toPermAt_apply]
     exact hst g hg _ hx _ hy hxy
   rw [PermGroupGen.toSubgroupAt_eq_closure, ← Subgroup.mem_toSubmonoid,
@@ -818,14 +847,14 @@ theorem permutesBlocks_blocksOf {n : ℕ} {G : PermGroupGen} {pts cl : List ℕ}
   obtain ⟨b, hb, rfl⟩ := List.mem_map.1 hB
   obtain ⟨l, hl, rfl⟩ := mem_blocksOf.1 hb
   rw [mem_leaders] at hl
-  have hgl := stable_toSubgroupAt hG_deg hG hW hst hg ⟨l, hW.lt l hl.1⟩ hl.1
+  have hgl := stable_toSubgroupAt hG_deg hG hW.maps hst hg ⟨l, hW.lt l hl.1⟩ hl.1
   let b' := pts.filter fun p => decide (cl.getD p 0 = cl.getD (g ⟨l, hW.lt l hl.1⟩).val 0)
   have hb' : b' ∈ blocksOf cl pts :=
     mem_blocksOf.2 ⟨cl.getD (g ⟨l, hW.lt l hl.1⟩).val 0,
       mem_leaders.2 ⟨hcl.mem _ hgl.1, hcl.idem _ hgl.1⟩, rfl⟩
   refine ⟨{i : Fin n | i.val ∈ b'}, List.mem_map.2 ⟨b', hb', rfl⟩, fun u hu => ?_⟩
   rw [Set.mem_ofPred_eq, List.mem_filter, decide_eq_true_eq] at hu ⊢
-  obtain ⟨hgu, -⟩ := stable_toSubgroupAt hG_deg hG hW hst hg u hu.1
+  obtain ⟨hgu, -⟩ := stable_toSubgroupAt hG_deg hG hW.maps hst hg u hu.1
   exact ⟨hgu, (hgl.2 u hu.1 (hl.2.trans hu.2.symm)).symm⟩
 
 section BlockHom
@@ -1066,24 +1095,6 @@ private def winSubMulAction {n : ℕ} {G : PermGroupGen} {pts : List ℕ}
   carrier := {i : Fin n | i.val ∈ pts}
   smul_mem' g _ hx := (isInvariant_of_win hG_deg hG hW).apply_mem g.property hx
 
-private theorem isPreprimitive_of_equivariant {H α β : Type*} [Group H] [MulAction H α]
-    [MulAction.IsPreprimitive H α] (φ : H →* Perm β) (e : β ≃ α)
-    (heq : ∀ (g : H) (x : β), e (φ g x) = g • e x) :
-    MulAction.IsPreprimitive φ.range β := by
-  have : MulAction.IsPretransitive φ.range β := ⟨fun x y =>
-    let ⟨g, hg⟩ := MulAction.exists_smul_eq H (e x) (e y)
-    ⟨⟨φ g, g, rfl⟩, e.injective ((heq g x).trans hg)⟩⟩
-  refine ⟨fun {S} hS => ((MulAction.isBlock_iff_smul_eq_of_mem (G := H) (B := e '' S)).2 <| by
-    rintro g _ ⟨x, hx, rfl⟩ ⟨y, hy, hgy⟩
-    have hgy' : (⟨φ g, g, rfl⟩ : φ.range) • x = y := e.injective ((heq g x).trans hgy.symm)
-    exact ((Set.image_comp (g • ·) e S).symm.trans
-      ((Set.image_congr fun w _ => (heq g w).symm).trans (Set.image_comp e (φ g ·) S))).trans
-      (congrArg (e '' ·) (hS.smul_eq_of_mem hx (hgy'.symm ▸ hy)))).subsingleton_or_eq_univ.imp
-    (fun hsub x hx y hy => e.injective (hsub ⟨x, hx, rfl⟩ ⟨y, hy, rfl⟩))
-    fun huniv => Set.eq_univ_of_forall fun x =>
-      let ⟨y, hy, hxy⟩ := huniv.symm ▸ Set.mem_univ (e x)
-      e.injective hxy ▸ hy⟩
-
 private theorem block_maximal_of_maxPass {n : ℕ} {G : PermGroupGen} {pts cl : List ℕ} {u : ℕ}
     (hG_deg : G.deg = n) (hG : G.Valid) (hW : Win n G pts) (hcl : LabelsOK n pts cl)
     (hst : Stable G pts cl) (hu : u ∈ pts)
@@ -1124,7 +1135,7 @@ private theorem block_maximal_of_maxPass {n : ℕ} {G : PermGroupGen} {pts cl : 
     exact Or.inr ⟨gH, ⟨⟨a, hW.lt a ha⟩, ha⟩, ⟨⟨b, hW.lt b hb⟩, hb⟩, rfl, rfl,
       ⟨u₀, hssub.subset rfl, Subtype.ext hga⟩, ⟨gH⁻¹ • ⟨⟨b, hW.lt b hb⟩, hb⟩, hssub.subset <|
         (show (g⁻¹ ⟨a, hW.lt a ha⟩).val = u from congrArg Fin.val
-          (hga ▸ Equiv.symm_apply_apply g u₀.val)) ▸ (stable_toSubgroupAt hG_deg hG hW hst
+          (hga ▸ Equiv.symm_apply_apply g u₀.val)) ▸ (stable_toSubgroupAt hG_deg hG hW.maps hst
             (H.inv_mem hg) ⟨a, hW.lt a ha⟩ ha).2 ⟨b, hW.lt b hb⟩ hb hab,
         smul_inv_smul gH _⟩⟩
   have hR := (closure_spec hW hcl hst hu v.property).2.2.2.2 F hFinv hFref
@@ -1139,7 +1150,8 @@ private theorem block_maximal_of_maxPass {n : ℕ} {G : PermGroupGen} {pts cl : 
           (Subtype.ext (Fin.ext hxa) : xa = x) ▸ hxa'
 
 /-- **Preprimitivity of the maximal block quotient action** (reusing
-`Cslib.GroupTheory.Perm.isPreprimitive_blockOrbit_iff_maximal` and
+`Cslib.GroupTheory.Perm.isPreprimitive_blockOrbit_iff_maximal`,
+`Cslib.GroupTheory.Perm.isPreprimitive_of_equivariant`, and
 `Cslib.GroupTheory.Perm.isBlock_setOf_equiv_of_smul_invariant`). -/
 theorem isPreprimitive_blocksOf {n : ℕ} {G : PermGroupGen} {pts cl : List ℕ} {u : ℕ}
     (hG_deg : G.deg = n) (hG : G.Valid) (hW : Win n G pts) (hcl : LabelsOK n pts cl)
@@ -1164,7 +1176,7 @@ theorem isPreprimitive_blocksOf {n : ℕ} {G : PermGroupGen} {pts cl : List ℕ}
   have hB₀ : MulAction.IsBlock H B₀ := Cslib.GroupTheory.Perm.isBlock_setOf_equiv_of_smul_invariant
     (r := fun x y : subW => cl.getD x.val.val 0 = cl.getD y.val.val 0)
     ⟨fun _ => rfl, Eq.symm, Eq.trans⟩
-    (fun g x y hxy => (stable_toSubgroupAt hG_deg hG hW hst g.property x.val x.property).2
+    (fun g x y hxy => (stable_toSubgroupAt hG_deg hG hW.maps hst g.property x.val x.property).2
       y.val y.property hxy) ⟨⟨u, hW.lt u hu⟩, hu⟩
   have : MulAction.IsPreprimitive H (MulAction.orbit H B₀) :=
     (Cslib.GroupTheory.Perm.isPreprimitive_blockOrbit_iff_maximal hB₀
@@ -1185,13 +1197,14 @@ theorem isPreprimitive_blocksOf {n : ℕ} {G : PermGroupGen} {pts cl : List ℕ}
   have hmem_orb (t : Fin bs.length) : blockSet t ∈ MulAction.orbit H B₀ :=
     let ⟨g, hg⟩ := exists_blockHom_eq hW.nodup hW.lt hbs hpb htr ⟨i₀, hi₀⟩ t
     ⟨g, ((congrArg (g • ·) ht₀.symm).trans (heq g ⟨i₀, hi₀⟩).symm).trans (congrArg blockSet hg)⟩
-  refine isPreprimitive_of_equivariant φ (Equiv.ofBijective (fun t => ⟨blockSet t, hmem_orb t⟩)
-    ⟨fun t₁ t₂ h => Fin.ext <|
-       let h1 := blockReps_mem hbs t₁.isLt
-       block_unique hW.nodup hbs t₁.isLt t₂.isLt h1 ((Set.ext_iff.1 (congrArg Subtype.val h)
-         ⟨⟨_, hW.lt _ (mem_of_block hbs t₁.isLt h1)⟩, mem_of_block hbs t₁.isLt h1⟩).1 h1),
-     fun C => let ⟨g, hg⟩ := C.property
-       ⟨φ g ⟨i₀, hi₀⟩, Subtype.ext ((heq g ⟨i₀, hi₀⟩).trans ((congrArg (g • ·) ht₀).trans hg))⟩⟩)
+  refine Cslib.GroupTheory.Perm.isPreprimitive_of_equivariant φ
+    (Equiv.ofBijective (fun t => ⟨blockSet t, hmem_orb t⟩)
+      ⟨fun t₁ t₂ h => Fin.ext <|
+         let h1 := blockReps_mem hbs t₁.isLt
+         block_unique hW.nodup hbs t₁.isLt t₂.isLt h1 ((Set.ext_iff.1 (congrArg Subtype.val h)
+           ⟨⟨_, hW.lt _ (mem_of_block hbs t₁.isLt h1)⟩, mem_of_block hbs t₁.isLt h1⟩).1 h1),
+       fun C => let ⟨g, hg⟩ := C.property
+         ⟨φ g ⟨i₀, hi₀⟩, Subtype.ext ((heq g ⟨i₀, hi₀⟩).trans ((congrArg (g • ·) ht₀).trans hg))⟩⟩)
     fun g t => Subtype.ext (heq g t)
 
 private theorem win_of_valid {n : ℕ} {G : PermGroupGen} {pts : List ℕ} (hG_deg : G.deg = n)
