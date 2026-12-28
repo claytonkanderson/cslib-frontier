@@ -76,5 +76,6 @@ register_result "channel-synchronization-le-omega" where
     (γ, *)-synchronization with delay n. Theorem 12.1 for η = ≤ω is \
     four-block-codes-deletion-decodable-le-omega. Definition 4.1 for η ∈ {≤ω, ≤−ω, ≤ζ} on \
     channels over all word schemata is in channel-all-schemata-bounded-correcting, and \
-    Definitions 4.2 and 4.3 there with Theorem 4.3 for η = ≤−ω are in \
-    channel-all-schemata-synchronization; Theorem 4.3 for η = ≤ζ is not formalized."
+    Definitions 4.2 and 4.3 there with Theorem 4.3 for η = ≤−ω, and for η = ≤ζ in direction \
+    (b) ⇒ (a) (and (a) ⇒ (b) for stationary length-preserving channels), are in \
+    channel-all-schemata-synchronization."
