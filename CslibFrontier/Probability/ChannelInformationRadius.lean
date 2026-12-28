@@ -19,6 +19,7 @@ import CslibFrontier.Probability.PMF.Simplex
 import CslibFrontier.Probability.PMF.Support
 import CslibFrontier.Probability.PMF.SupportTsum
 import CslibFrontier.Probability.PMF.ToReal
+import CslibFrontier.Probability.PMF.Uniform
 import CslibFrontier.Tactic.ENNRealToReal
 
 /-!
@@ -47,7 +48,6 @@ The development follows [Polyanskiy and Wu][PolyanskiyWu2025], §4.1 and §§5.2
 
 ## Main results
 
-* `Cslib.Probability.PMF.klDivBits_eq_zero_iff`: definiteness of `klDivBits` on finite alphabets.
 * `Cslib.Probability.PMF.mutualInfo_channelJoint_eq_sum_klDivBits_sub`,
   `Cslib.Probability.PMF.ofReal_mutualInfo_channelJoint_add_klDivBits`: real-valued and
   unconditional `ℝ≥0∞` golden formulas in bits.
@@ -89,18 +89,7 @@ open scoped BigOperators ENNReal unitInterval Topology
 
 variable {α β : Type*}
 
-/-! ### Definiteness of `klDivBits` and the golden formula for finite channels -/
-
-/-- Kullback-Leibler divergence in bits vanishes on a finite alphabet if and only if the two
-distributions are equal. -/
-theorem klDivBits_eq_zero_iff [Finite β] {p q : PMF β} :
-    klDivBits p q = 0 ↔ p = q := by
-  refine ⟨fun h => ?_, fun h => h ▸ klDivBits_self p⟩
-  let := Fintype.ofFinite β
-  have hsupp : p.support ⊆ q.support := klDivBits_ne_top_iff.mp (h ▸ ENNReal.zero_ne_top)
-  have hle : dist p q ≤ 0 := by
-    simpa only [h, ENNReal.toReal_zero, zero_div, Real.sqrt_zero] using pinsker_bits hsupp
-  exact dist_eq_zero.mp (le_antisymm hle dist_nonneg)
+/-! ### The golden formula for finite channels -/
 
 private theorem toReal_klDivBits_mul_log_two [Finite β]
     [MeasurableSpace β] [MeasurableSingletonClass β] {p q : PMF β}
@@ -283,20 +272,6 @@ theorem exists_mutualInfo_channelJoint_eq_infoCapacity [Finite α] [Nonempty α]
   simpa only [ofStdSimplex_toStdSimplex] using hp₀ (toStdSimplex q)
 
 /-! ### Support domination, KKT optimality, saddle point, minimax, and uniqueness -/
-
-private theorem support_subset_mix_left {γ : I} (hγ : (0 : ℝ) < γ) (p q : PMF β) :
-    p.support ⊆ (mix γ p q).support := fun y hy => by
-  rw [PMF.mem_support_iff, mix_apply]
-  have h1 : ENNReal.ofReal γ * p y ≠ 0 :=
-    mul_ne_zero (ENNReal.ofReal_pos.mpr hγ).ne' ((PMF.mem_support_iff p y).mp hy)
-  exact fun h => h1 (add_eq_zero.mp h).1
-
-private theorem support_subset_mix_right {γ : I} (hγ : (γ : ℝ) < 1) (p q : PMF β) :
-    q.support ⊆ (mix γ p q).support := fun y hy => by
-  rw [PMF.mem_support_iff, mix_apply]
-  have h2 : ENNReal.ofReal (1 - γ) * q y ≠ 0 :=
-    mul_ne_zero (ENNReal.ofReal_pos.mpr (sub_pos.mpr hγ)).ne' ((PMF.mem_support_iff q y).mp hy)
-  exact fun h => h2 (add_eq_zero.mp h).2
 
 private theorem toReal_klDivBits_mix_le_infoCapacity [Finite α] [Finite β]
     {W : α → PMF β} {p : PMF α} (hp : mutualInfo (channelJoint p W) = infoCapacity W)
@@ -515,12 +490,19 @@ theorem ofReal_infoCapacity_eq_iInf_iSup_klDivBits [Finite α] [Nonempty α] [Fi
   exact (iInf_le (fun Q : PMF β => ⨆ x : α, klDivBits (W x) Q) (p.bind W)).trans_eq
     (iSup_klDivBits_bind_eq_ofReal_infoCapacity hp)
 
-/-- The KL information radius of a channel on a finite nonempty input alphabet is finite. -/
-theorem iInf_iSup_klDivBits_ne_top [Finite α] [Nonempty α] [Finite β]
-    (W : α → PMF β) :
+/-- The KL information radius of a channel on a finite nonempty input alphabet is finite
+for any output alphabet `β`. -/
+theorem iInf_iSup_klDivBits_ne_top [Finite α] [Nonempty α] (W : α → PMF β) :
     (⨅ Q : PMF β, ⨆ x : α, klDivBits (W x) Q) ≠ ⊤ := by
-  rw [← ofReal_infoCapacity_eq_iInf_iSup_klDivBits W]
-  exact ENNReal.ofReal_ne_top
+  let := Fintype.ofFinite α
+  refine ne_top_of_le_ne_top ?_
+    (iInf_le (fun Q : PMF β => ⨆ x : α, klDivBits (W x) Q) ((uniformOfFintype α).bind W))
+  refine ((iSup_le fun x => (PMF.pure_bind x W ▸ klDivBits_bind_le (PMF.pure x)
+    (uniformOfFintype α) W).trans (Finset.le_sup
+      (f := fun a : α => klDivBits (PMF.pure a) (uniformOfFintype α))
+      (Finset.mem_univ x))).trans_lt ?_).ne
+  exact (Finset.sup_lt_iff ENNReal.zero_lt_top).mpr fun x _ =>
+    (klDivBits_ne_top_iff.mpr fun a _ => mem_support_uniformOfFintype a).lt_top
 
 /-- Real-valued minimax identity obtained after proving finiteness of the `ℝ≥0∞` information
 radius: `infoCapacity W = (⨅ Q : PMF β, ⨆ x : α, klDivBits (W x) Q).toReal`. -/

@@ -28,6 +28,10 @@ example : klDivBits (PMF.pure true) (PMF.pure false) = ⊤ :=
 example (p : PMF Bool) : klDivBits p p = 0 :=
   klDivBits_self p
 
+/-- `klDivBits_eq_zero_iff` holds on arbitrary (not necessarily finite) alphabets. -/
+example (p q : PMF ℕ) : klDivBits p q = 0 ↔ p = q :=
+  klDivBits_eq_zero_iff
+
 /-- `condMutualInfo_eq_sum_mutualInfo` is defined once in `DirectSum` without ambiguity. -/
 example {Ω α β γ : Type*} [Fintype γ] [Finite α] [Finite β]
     (ν : PMF Ω) (C : Ω → γ) (A : Ω → α) (B : Ω → β) :
@@ -304,5 +308,10 @@ example :
       klDivBits_eq_top_of_not_support_subset (by simp [W])
     exact top_unique (h0 ▸ le_iSup (fun x : Bool => klDivBits (W x) (PMF.pure true)) false)
   exact ⟨hcap, huniq, htop⟩
+
+/-- The KL information radius is finite on a finite nonempty input alphabet even for an infinite
+output alphabet. -/
+example (W : Bool → PMF ℕ) : (⨅ Q : PMF ℕ, ⨆ x : Bool, klDivBits (W x) Q) ≠ ⊤ :=
+  iInf_iSup_klDivBits_ne_top W
 
 end CslibFrontierTests.Probability.MutualInformation
