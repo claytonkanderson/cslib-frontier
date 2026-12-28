@@ -102,9 +102,9 @@ deleted, and whether it is substituted. -/
 abbrev Prof := ℕ × Bool × Bool
 
 /-- The errors of a profile that the bound `b` counts. -/
-def cnt (b : SIDBound) (x : Prof) : ℕ :=
-  (if SIDKind.ins ∈ b.kinds then x.1 else 0) + (if SIDKind.del ∈ b.kinds ∧ x.2.1 then 1 else 0) +
-    if SIDKind.sub ∈ b.kinds ∧ x.2.2 then 1 else 0
+def cnt (b : SIDBound) : Prof → ℕ
+  | (i, d, sb) => (if SIDKind.ins ∈ b.kinds then i else 0) +
+    (if SIDKind.del ∈ b.kinds ∧ d then 1 else 0) + if SIDKind.sub ∈ b.kinds ∧ sb then 1 else 0
 
 /-- The profile of an edit. -/
 def profOf (x : SIDEdit α) : Prof := (x.ins.length, x.del, x.sub.isSome)
@@ -577,10 +577,10 @@ def sideStep : SideState K bs → Act K → Option (SideState K bs)
   | (q, pc, h), .del p => posStep bs q pc h p true false
 
 /-- A side may stop: its factorization ends at a codeword end and the final window checks pass. -/
-def SideFinal (s : SideState K bs) : Prop :=
-  Boundary s.1 ∧ ChkC bs (s.2.1, false, false) s.2.2
+def SideFinal : SideState K bs → Prop
+  | (q, pc, h) => Boundary q ∧ ChkC bs (pc, false, false) h
 
-instance : DecidablePred (SideFinal (K := K) bs) := fun s => by
+instance : DecidablePred (SideFinal (K := K) bs) := fun (_, _, _) => by
   unfold SideFinal; infer_instance
 
 /-- Runs a side on a list of actions. -/
