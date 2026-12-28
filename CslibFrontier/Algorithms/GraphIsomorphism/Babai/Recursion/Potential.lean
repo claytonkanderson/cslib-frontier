@@ -49,7 +49,7 @@ inequalities for branching, non-branching, and chain-rule macro-steps.
   polynomial stack-depth bound on any descending chain with bounded effective base.
 * `Cslib.Algorithms.GraphIsomorphism.Babai.Recursion.kap_add_two_le`, `exp_dropped`,
   `potExp_shrink`: exponent drops of at least `2` under `3 / 4` base shrinkage and
-  at least `3 * Nat.log 2 n + 35` under `1 / 2` window drop.
+  at least `3 * Nat.log 2 n + 40` under `1 / 2` window drop.
 * `Cslib.Algorithms.GraphIsomorphism.Babai.Recursion.pot_mono`, `pow_le_pot`, `le_pot`,
   `pot_lt_of_shrink`, `pot_lt_of_drop`, `pot_none_le_closed`: unconditional monotonicity, lower
   bounds, strict single-child decrease, and closed-form upper bound for `pot`.
@@ -72,16 +72,17 @@ inequalities for branching, non-branching, and chain-rule macro-steps.
   expressions, used `Nat.log 2` directly without a wrapper `lam` (reusing
   `CslibFrontier.Foundations.Data.Nat.Log2`), proved well-foundedness
   `Measure.wf_lt` and chain-length bound `Measure.length_le_rank`, strengthened `exp_dropped` to
-  `3 * Nat.log 2 n + 35`, sharpened hypotheses across `pot_mono`, `pot_kept_step`, `pow_le_pot`,
-  `le_pot`, `pot_dropped_four_mul_le`, `pot_lt_of_shrink`, `pot_lt_of_drop`, `pot_step_mul`,
-  `pot_step`, `pot_step_off`, `pot_free_child`, `pot_free`, `pot_free_off`, `pot_chain_sum_le`,
-  and `pot_chain_off` (dropping `1 ≤ Q`, dropping `1 ≤ b` on `pot_chain_sum_le`, dropping `2 ≤ Q`
-  on `pot_chain_off`, and dropping `1 ≤ n` from `pot_step_mul`, `pot_step_off`, `pot_free_child`,
-  and `pot_free_off`, weakening `2 ≤ m` to `1 ≤ m` on `pot_lt_of_shrink`,
-  weakening `n + 2 ≤ Q` to `2 ≤ Q` across drop, branching, and free steps, weakening `2 ≤ b` to
-  `1 ≤ b` on `pot_step`, `pot_step_off`, and free steps, and relaxing `ch.length ≤ Q ^ 3` to
-  `ch.length ≤ Q ^ 3 * n` on `pot_step_off`), minimized `@[expose]`, and added scoped
-  `simp`/`grind` APIs and boundary witnesses.
+  `3 * Nat.log 2 n + 40` under `2 ≤ n` (including `x = 0`), sharpened hypotheses across `pot_mono`,
+  `pot_kept_step`, `pow_le_pot`, `le_pot`, `pot_dropped_four_mul_le`, `pot_lt_of_shrink`,
+  `pot_lt_of_drop`, `pot_step_mul`, `pot_step`, `pot_step_off`, `pot_free_child`, `pot_free`,
+  `pot_free_off`, `pot_chain_sum_le`, and `pot_chain_off` (dropping `1 ≤ Q`, dropping `1 ≤ b` on
+  `pot_chain_sum_le`, dropping `2 ≤ Q` on `pot_chain_off`, and dropping `1 ≤ n` from `pot_step_mul`,
+  `pot_step_off`, `pot_free_child`, and `pot_free_off`, replacing `1 ≤ m` and `4 * m' ≤ 3 * m` with
+  `m' < m` on `pot_lt_of_shrink`, replacing `∀ x ∈ ch, 1 ≤ x.win` with `ch.length ≤ n` on
+  `pot_free_off` and `pot_chain_off`, weakening `n + 2 ≤ Q` to `2 ≤ Q` across drop, branching, and
+  free steps, weakening `2 ≤ b` to `1 ≤ b` on `pot_step`, `pot_step_off`, and free steps, and
+  relaxing `ch.length ≤ Q ^ 3` to `ch.length ≤ Q ^ 3 * n` on `pot_step_off`), minimized `@[expose]`,
+  and added scoped `simp`/`grind` APIs and boundary witnesses.
 * [Babai2017GraphIsomorphism]: recursion potential accounting (tracking issue
   `https://github.com/cslib-community/cslib-frontier/issues/23324`).
 * László Pyber (2017), *A CFSG-free analysis of Babai's quasipolynomial GI-algorithm*,
@@ -276,16 +277,20 @@ theorem potExp_mono {n n' m m' : ℕ} (hn : n ≤ n') (hm : m ≤ m') :
   omega
 
 /-- Dropping the hint on at most half the window decreases the exponent by at least
-`3 * Nat.log 2 n + 35`. -/
-theorem exp_dropped {x n : ℕ} (hx : 1 ≤ x) (h : 2 * x ≤ n) :
-    potExp x (2 * x + 1) + (3 * Nat.log 2 n + 35) ≤ 4 * (Nat.log 2 n + 6) ^ 2 := by
-  unfold potExp
-  have hl := Cslib.ForMathlib.Nat.log_two_add_one_le hx h
-  have h1 := kap_le (2 * x + 1)
-  have h2 := Cslib.ForMathlib.Nat.log_two_mul_add_one_le x
-  have hp : (Nat.log 2 x + 6) ^ 2 ≤ (Nat.log 2 n + 5) ^ 2 := Nat.pow_le_pow_left (by omega) 2
-  have hq : (Nat.log 2 n + 6) ^ 2 = (Nat.log 2 n + 5) ^ 2 + 2 * Nat.log 2 n + 11 := by ring
-  omega
+`3 * Nat.log 2 n + 40` (sharp at `x = 3, n = 6`; valid for all `2 ≤ n`, including `x = 0`). -/
+theorem exp_dropped {x n : ℕ} (hn : 2 ≤ n) (h : 2 * x ≤ n) :
+    potExp x (2 * x + 1) + (3 * Nat.log 2 n + 40) ≤ 4 * (Nat.log 2 n + 6) ^ 2 := by
+  rcases Nat.eq_zero_or_pos x with rfl | hx
+  · have hL : 1 ≤ Nat.log 2 n := Nat.le_log_of_pow_le one_lt_two (by omega : 2 ^ 1 ≤ n)
+    simp only [mul_zero, zero_add, potExp_zero, kap_one]
+    nlinarith
+  · unfold potExp
+    have hl := Cslib.ForMathlib.Nat.log_two_add_one_le hx h
+    have h1 := kap_le (2 * x + 1)
+    have h2 := Cslib.ForMathlib.Nat.log_two_mul_add_one_le x
+    have hp : (Nat.log 2 x + 6) ^ 2 ≤ (Nat.log 2 n + 5) ^ 2 := Nat.pow_le_pow_left (by omega) 2
+    have hq : (Nat.log 2 n + 6) ^ 2 = (Nat.log 2 n + 5) ^ 2 + 2 * Nat.log 2 n + 11 := by ring
+    omega
 
 /-- Shrinking the base to three quarters decreases `potExp` by at least `2`. -/
 theorem potExp_shrink {n n' m m' : ℕ} (hm : 2 ≤ m) (hm' : 4 * m' ≤ 3 * m) (hn : n' ≤ n) :
@@ -402,11 +407,11 @@ theorem pot_dropped_four_mul_le {Q b n m x : ℕ} (hb : 1 ≤ b) (hxn : 2 * x �
     x * (2 * x + 2) ≤ 2 ^ L * 2 ^ (L + 2) := Nat.mul_le_mul (by omega) (by omega)
     _ = 2 ^ (2 * L + 2) := by rw [← pow_add]; congr 1; omega
     _ ≤ Q ^ (2 * L + 2) := Nat.pow_le_pow_left hQ _
-  have hdiff : potExp x (2 * x + 1) + (3 * L + 35) ≤ potExp n m :=
-    (exp_dropped hx hxn).trans (Nat.le_add_left _ _)
+  have hdiff : potExp x (2 * x + 1) + (3 * L + 40) ≤ potExp n m :=
+    (exp_dropped (by omega) hxn).trans (Nat.le_add_left _ _)
   have hexp : 2 * L + 2 + (4 + b * potExp x (2 * x + 1)) ≤ b * potExp n m := by
-    have hb1 : 3 * L + 35 ≤ b * (3 * L + 35) := Nat.le_mul_of_pos_left _ hb
-    have hmul : b * potExp x (2 * x + 1) + b * (3 * L + 35) ≤ b * potExp n m := by
+    have hb1 : 3 * L + 40 ≤ b * (3 * L + 40) := Nat.le_mul_of_pos_left _ hb
+    have hmul : b * potExp x (2 * x + 1) + b * (3 * L + 40) ≤ b * potExp n m := by
       rw [← Nat.mul_add]
       exact Nat.mul_le_mul_left b hdiff
     omega
@@ -443,17 +448,17 @@ theorem pot_kept_step {Q b n m x m' : ℕ} (hb : 2 ≤ b) (hm : 2 ≤ m) (hm' : 
     _ ≤ x * (n * (m + 1)) * Q ^ (b * potExp n m) := Nat.mul_le_mul hx2 hpow
     _ = x * (n * (m + 1) * Q ^ (b * potExp n m)) := by ring
 
-/-- Strict potential decrease under `3 / 4` base shrinkage (valid for all `1 ≤ Q`, `1 ≤ m`, and
-any `b`). -/
+/-- Strict potential decrease under strict base shrinkage `m' < m` and `x ≤ n` (valid for all
+`1 ≤ Q`, `1 ≤ n`, and any `b`). -/
 theorem pot_lt_of_shrink {Q b n m x m' : ℕ} (hQ : 1 ≤ Q) (hn : 1 ≤ n)
-    (hm : 1 ≤ m) (hm' : 4 * m' ≤ 3 * m) (hx : x ≤ n) :
+    (hm' : m' < m) (hx : x ≤ n) :
     pot Q b x m' < pot Q b n m := by
   unfold pot
   have hpow : Q ^ (b * potExp x m') ≤ Q ^ (b * potExp n m) :=
-    Nat.pow_le_pow_right hQ (Nat.mul_le_mul_left b (potExp_mono hx (by omega)))
-  have hpre : x ^ 2 * (m' + 1) < n ^ 2 * (m + 1) := by
+    Nat.pow_le_pow_right hQ (Nat.mul_le_mul_left b (potExp_mono hx hm'.le))
+  have hpre : x ^ 2 * (m' + 1) < n ^ 2 * (m + 1) :=
     calc x ^ 2 * (m' + 1) ≤ n ^ 2 * (m' + 1) := Nat.mul_le_mul_right _ (Nat.pow_le_pow_left hx 2)
-      _ < n ^ 2 * (m + 1) := Nat.mul_lt_mul_of_pos_left (by omega) (Nat.pow_pos hn)
+      _ < n ^ 2 * (m + 1) := Nat.mul_lt_mul_of_pos_left (Nat.succ_lt_succ hm') (Nat.pow_pos hn)
   calc x ^ 2 * (m' + 1) * Q ^ (b * potExp x m')
       ≤ x ^ 2 * (m' + 1) * Q ^ (b * potExp n m) := Nat.mul_le_mul_left _ hpow
     _ < n ^ 2 * (m + 1) * Q ^ (b * potExp n m) := Nat.mul_lt_mul_of_pos_right hpre (Nat.pow_pos hQ)
@@ -466,35 +471,15 @@ theorem pot_lt_of_drop {Q b n m x : ℕ} (hb : 1 ≤ b) (hn : 1 ≤ n) (hxn : 2 
   rcases Nat.eq_zero_or_pos x with rfl | hx
   · rw [pot_zero_win]
     exact lt_of_lt_of_le (by omega) (le_pot hb hn)
-  have hdiff : potExp x (2 * x + 1) + (3 * Nat.log 2 n + 35) ≤ potExp n m :=
-    (exp_dropped hx hxn).trans (Nat.le_add_left _ _)
-  have hle : b * potExp x (2 * x + 1) ≤ b * potExp n m := Nat.mul_le_mul_left b (by omega)
-  set d := b * potExp n m - b * potExp x (2 * x + 1)
-  have hd : Nat.log 2 n + 2 ≤ d := by
-    have hb' : 3 * Nat.log 2 n + 35 ≤ b * (3 * Nat.log 2 n + 35) := Nat.le_mul_of_pos_left _ hb
-    have hmul : b * potExp x (2 * x + 1) + b * (3 * Nat.log 2 n + 35) ≤ b * potExp n m := by
-      rw [← Nat.mul_add]
-      exact Nat.mul_le_mul_left b hdiff
-    omega
-  have hlt : 2 * x + 2 < Q ^ d := calc
-    2 * x + 2 ≤ n + 2 := by omega
-    _ < 2 ^ (Nat.log 2 n + 2) := by
-        have hlog := Nat.lt_pow_succ_log_self one_lt_two n
-        have h2 : 2 ≤ 2 ^ (Nat.log 2 n + 1) := Nat.pow_le_pow_right two_pos (Nat.succ_pos _)
-        rw [pow_succ]
-        omega
-    _ ≤ 2 ^ d := Nat.pow_le_pow_right two_pos hd
-    _ ≤ Q ^ d := Nat.pow_le_pow_left hQ d
-  calc pot Q b x (2 * x + 1)
-      = x ^ 2 * (2 * x + 2) * Q ^ (b * potExp x (2 * x + 1)) := by unfold pot; ring
-    _ < x ^ 2 * Q ^ d * Q ^ (b * potExp x (2 * x + 1)) :=
-        Nat.mul_lt_mul_of_pos_right (Nat.mul_lt_mul_of_pos_left hlt (Nat.pow_pos hx))
-          (Nat.pow_pos (by omega))
-    _ = x ^ 2 * Q ^ (b * potExp n m) := by rw [mul_assoc, ← pow_add, Nat.sub_add_cancel hle]
-    _ ≤ pot Q b n m := by
-        unfold pot
-        exact Nat.mul_le_mul_right _
-          ((Nat.pow_le_pow_left (by omega) 2).trans (Nat.le_mul_of_pos_right _ (Nat.succ_pos m)))
+  have hpos : 0 < pot Q b x (2 * x + 1) :=
+    Nat.mul_pos (Nat.mul_pos (Nat.pow_pos hx) (Nat.succ_pos _)) (Nat.pow_pos (by omega))
+  have h1 : pot Q b x (2 * x + 1) < Q ^ 4 * pot Q b x (2 * x + 1) :=
+    lt_mul_of_one_lt_left hpos (Nat.one_lt_pow (by decide) (by omega))
+  have h2 : x * Q ^ (b * potExp n m) ≤ pot Q b n m :=
+    Nat.mul_le_mul_right _
+      (((by omega : x ≤ n).trans (Nat.le_self_pow (by decide) n)).trans
+        (Nat.le_mul_of_pos_right _ (Nat.succ_pos m)))
+  exact lt_of_lt_of_le h1 ((pot_dropped_four_mul_le (m := m) hb hxn hQ).trans h2)
 
 /-- Closed-form upper bound on the potential of an unhinted instance on `n` points. -/
 theorem pot_none_le_closed (Q b n : ℕ) :
@@ -839,16 +824,13 @@ theorem pot_free {Q b n m : ℕ} (hb : 1 ≤ b) (hn : 1 ≤ n) (hQ : 2 ≤ Q)
     _ ≤ n * Q ^ (b * potExp n m) := Nat.le_mul_of_pos_left _ hn
   omega
 
-/-- **Non-branching macro-step potential inequality with per-child offsets:** nonempty child
-windows, child offset `R ≤ 2 * Q`, and step work `W ≤ Q` (for all `1 ≤ b` and `2 ≤ Q`). -/
+/-- **Non-branching macro-step potential inequality with per-child offsets:** at most `n` children,
+child offset `R ≤ 2 * Q`, and step work `W ≤ Q` (for all `1 ≤ b` and `2 ≤ Q`). -/
 theorem pot_free_off {Q b n m R W : ℕ} (hb : 1 ≤ b) (hQ : 2 ≤ Q)
     {ch : List Measure} (hsum : (ch.map Measure.win).sum ≤ n) (hch : ∀ x ∈ ch, FreeChild n m x)
-    (hpos : ∀ x ∈ ch, 1 ≤ x.win) (hR : R ≤ 2 * Q) (hW : W ≤ Q) :
+    (hlen : ch.length ≤ n) (hR : R ≤ 2 * Q) (hW : W ≤ Q) :
     (ch.map fun x => x.pot Q b + R).sum + W ≤ pot Q b n m + Q := by
   have hsum' := pot_free_sum_le hb hQ hsum hch
-  have hlen : ch.length ≤ n := by
-    simpa only [one_mul] using
-      (ChildBudget.mk (c := 1) (by simpa only [one_mul] using hsum) hch hpos).length_le
   have hKQ : R ≤ Q ^ (b * potExp n m) := calc
     R ≤ 2 * Q := hR
     _ ≤ Q ^ 2 := by rw [sq]; exact Nat.mul_le_mul_right Q hQ
@@ -903,17 +885,14 @@ theorem pot_chain_sum_le {Q b n : ℕ}
     exact Nat.mul_le_mul_right K (by nlinarith)
   omega
 
-/-- **Unhinted chain-rule potential inequality with per-child offsets:** unhinted parent, unhinted
-nonempty children on strictly smaller windows summing to at most `n` (valid for all `Q` and
+/-- **Unhinted chain-rule potential inequality with per-child offsets:** unhinted parent and at most
+`n` unhinted children on strictly smaller windows summing to at most `n` (valid for all `Q` and
 `1 ≤ b`). -/
 theorem pot_chain_off {Q b n R W : ℕ} (hb : 1 ≤ b) {ch : List Measure}
     (hsum : (ch.map Measure.win).sum ≤ n) (hch : ∀ x ∈ ch, ChainChild n x)
-    (hpos : ∀ x ∈ ch, 1 ≤ x.win) (hR : R ≤ 2 * Q) (hW : W ≤ Q) :
+    (hlen : ch.length ≤ n) (hR : R ≤ 2 * Q) (hW : W ≤ Q) :
     (ch.map fun x => x.pot Q b + R).sum + W ≤ (Measure.mk n none).pot Q b + Q := by
   have hsum' := pot_chain_sum_le (Q := Q) (b := b) hsum hch
-  have hlen : ch.length ≤ n := by
-    simpa only [one_mul] using
-      (ChildBudget.mk (c := 1) (by simpa only [one_mul] using hsum) hch hpos).length_le
   have hLR : ch.length * R ≤ 2 * n * Q ^ (b * potExp n (2 * n + 1)) := by
     rcases Nat.eq_zero_or_pos Q with rfl | hQ
     · have : R = 0 := by omega
@@ -935,14 +914,19 @@ private example (n m : ℕ) :
     kap 0 = 0 ∧ kap 1 = 0 ∧ potExp 0 0 = 144 ∧ 144 ≤ potExp n m ∧ pot 3 2 0 m = 0 := by
   grind
 
--- Concrete strict decrease at sharp boundaries (`m = 1` shrink, `Q = 2, b = 1, m = 0` drop) and
--- chain-rule slack at `Q = 0, b = 0`.
+-- Concrete strict decrease at sharp boundaries (`m' = 4 < 5` shrink beyond `3 / 4`,
+-- `Q = 2, b = 1, m = 0` drop), sharp `exp_dropped` (`x = 0, n = 2` and tight `x = 3, n = 6`),
+-- and chain-rule slack at `Q = 0, b = 0`.
 private example :
-    pot 1 0 2 0 < pot 1 0 2 1 ∧ pot 2 1 1 3 < pot 2 1 2 0 ∧
+    potExp 0 1 + (3 * Nat.log 2 2 + 40) ≤ 4 * (Nat.log 2 2 + 6) ^ 2 ∧
+      potExp 3 7 + (3 * Nat.log 2 6 + 40) ≤ 4 * (Nat.log 2 6 + 6) ^ 2 ∧
+      pot 1 0 1 4 < pot 1 0 1 5 ∧ pot 2 1 1 3 < pot 2 1 2 0 ∧
       (Measure.mk 1 none).Lt (Measure.mk 2 (some 4)) ∧
       ([Measure.mk 1 none, Measure.mk 1 none].map (Measure.pot 0 0)).sum +
         2 * 2 * 0 ^ (0 * potExp 2 (2 * 2 + 1)) ≤ (Measure.mk 2 none).pot 0 0 :=
-  ⟨pot_lt_of_shrink le_rfl (by decide) le_rfl (by decide) le_rfl,
+  ⟨exp_dropped le_rfl (by decide),
+    exp_dropped (by decide) (by decide),
+    pot_lt_of_shrink le_rfl le_rfl (by decide) le_rfl,
     pot_lt_of_drop le_rfl (by decide) (by decide) le_rfl,
     Measure.lt_of_win_lt (by decide),
     pot_chain_sum_le (by decide) (by simp [ChainChild])⟩
