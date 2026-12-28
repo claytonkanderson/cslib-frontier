@@ -9,6 +9,7 @@ module
 
 public import CslibFrontier.Computability.Languages.Code.ChannelsSIDCorrecting
 import CslibFrontier.Computability.Languages.Code.Homophonic
+import CslibFrontier.Foundations.Data.List.SumTakeDrop
 
 /-!
 # Deciding correcting codes for all SID channels
@@ -19,7 +20,7 @@ code; they cite [70], which we have not consulted. We prove it for every SID cha
 `Channel.sid bs` of `ChannelsSID` (substitutions, insertions and deletions, any list of bounds);
 the proof is ours.
 
-The automaton `SIDDecide.editDFA bs K` reads a common output of two messages over `K` together
+The automaton `SIDDecide.editDFA K bs` reads a common output of two messages over `K` together
 with how each message produces it: each side either inserts an output symbol, consumes an input
 position (a codeword position, `SIDCorrecting.CodePos K`) and emits a symbol, or deletes an input
 position. Each side keeps its last codeword position and a bounded history of its per-position
@@ -38,7 +39,7 @@ this loses nothing, since mapping every other symbol to `default` preserves comm
 * `Channel.decidableIsCorrectingSidGeneral`: the resulting decision procedure.
 -/
 
-@[expose] public section
+public section
 
 namespace Cslib.Language
 
@@ -54,24 +55,12 @@ open SIDCorrecting
 
 /-! ### Window checks on value lists -/
 
-theorem sum_drop_take (v : List ℕ) (j : ℕ) :
-    ∀ i ≤ v.length, ((v.take i).drop j).sum = ∑ k ∈ Finset.Ico j i, v.getD k 0
-  | 0, _ => by simp
-  | i + 1, hi => by
-    rw [List.take_add_one, List.getElem?_eq_getElem (by omega)]
-    rcases le_or_gt j i with hj | hj
-    · rw [List.drop_append_of_le_length (by simp; omega), Finset.sum_Ico_succ_top hj,
-        List.sum_append, sum_drop_take v j i (by omega)]
-      simp [List.getD_eq_getElem?_getD, List.getElem?_eq_getElem (show i < v.length by omega)]
-    · rw [Finset.Ico_eq_empty_of_le (by omega), List.drop_eq_nil_of_le (by simp; omega)]
-      simp
-
-theorem sum_take_reverse_take (v : List ℕ) {i : ℕ} (hi : i ≤ v.length) (l : ℕ) :
+private theorem sum_take_reverse_take (v : List ℕ) {i : ℕ} (hi : i ≤ v.length) (l : ℕ) :
     ((v.take i).reverse.take l).sum = ∑ k ∈ Finset.Ico (i - l) i, v.getD k 0 := by
   rw [List.take_reverse, List.sum_reverse, List.length_take, min_eq_left hi,
-    sum_drop_take v _ i hi]
+    Cslib.ForMathlib.List.sum_drop_take_eq_sum_Ico v hi]
 
-theorem isWindowedSum_getD_iff (v : List ℕ) (m l : ℕ) :
+private theorem isWindowedSum_getD_iff (v : List ℕ) (m l : ℕ) :
     IsWindowedSum m l (fun k => v.getD k 0) ↔
       ∀ i ≤ v.length, ((v.take i).reverse.take l).sum ≤ m := by
   constructor
@@ -97,36 +86,50 @@ theorem isWindowedSum_getD_iff (v : List ℕ) (m l : ℕ) :
 
 /-! ### Error profiles -/
 
-/-- The errors at one input position: the number of symbols inserted before it, whether it is
-deleted, and whether it is substituted. -/
-abbrev Prof := ℕ × Bool × Bool
+/-- The errors at one input position, with the number of insertions counted in `N`. -/
+structure Profile (N : Type) where
+  /-- The number of symbols inserted before the position. -/
+  ins : N
+  /-- Whether the position is deleted. -/
+  del : Bool
+  /-- Whether the position is substituted. -/
+  sub : Bool
+  deriving DecidableEq
+
+/-- Profiles as tuples. -/
+@[expose] def Profile.equiv (N : Type) : Profile N ≃ N × Bool × Bool where
+  toFun x := (x.ins, x.del, x.sub)
+  invFun := fun (i, d, s) => ⟨i, d, s⟩
+  left_inv _ := rfl
+  right_inv _ := rfl
+
+instance {N : Type} [Fintype N] : Fintype (Profile N) :=
+  Fintype.ofEquiv _ (Profile.equiv N).symm
+
+/-- A profile with an exact number of insertions. -/
+abbrev Prof := Profile ℕ
 
 /-- The errors of a profile that the bound `b` counts. -/
-def cnt (b : SIDBound) : Prof → ℕ
-  | (i, d, sb) => (if SIDKind.ins ∈ b.kinds then i else 0) +
-    (if SIDKind.del ∈ b.kinds ∧ d then 1 else 0) + if SIDKind.sub ∈ b.kinds ∧ sb then 1 else 0
+@[expose] def cnt (b : SIDBound) (x : Prof) : ℕ :=
+  (if SIDKind.ins ∈ b.kinds then x.ins else 0) + (if SIDKind.del ∈ b.kinds ∧ x.del then 1 else 0) +
+    if SIDKind.sub ∈ b.kinds ∧ x.sub then 1 else 0
 
 /-- The profile of an edit. -/
-def profOf (x : SIDEdit α) : Prof := (x.ins.length, x.del, x.sub.isSome)
+private def profOf (x : SIDEdit α) : Prof := ⟨x.ins.length, x.del, x.sub.isSome⟩
 
-theorem count_eq_cnt (x : SIDEdit α) (b : SIDBound) : x.count b.kinds = cnt b (profOf x) := by
+private theorem count_eq_cnt (x : SIDEdit α) (b : SIDBound) :
+    x.count b.kinds = cnt b (profOf x) := by
   simp only [SIDEdit.count, cnt, profOf]
   congr
 
-@[simp] theorem default_ins : (default : SIDEdit α).ins = [] := rfl
-
-@[simp] theorem default_del : (default : SIDEdit α).del = false := rfl
-
-@[simp] theorem default_sub : (default : SIDEdit α).sub = none := rfl
-
-@[simp] theorem profOf_default : profOf (default : SIDEdit α) = (0, false, false) := rfl
+@[simp] private theorem profOf_default : profOf (default : SIDEdit α) = ⟨0, false, false⟩ := rfl
 
 /-- The bounds of `bs` together with `({κ}, 0, 1)` for each kind `κ` that no bound mentions. -/
-def allBounds (bs : List SIDBound) : List SIDBound :=
+@[expose] def allBounds (bs : List SIDBound) : List SIDBound :=
   bs ++ ([SIDKind.sub, .ins, .del].filter fun κ => ∀ b ∈ bs, κ ∉ b.kinds).map
     fun κ => ⟨{κ}, 0, 1⟩
 
-theorem isAdmissible_iff_allBounds (bs : List SIDBound) (e : SIDPattern α) :
+private theorem isAdmissible_iff_allBounds (bs : List SIDBound) (e : SIDPattern α) :
     e.IsAdmissible bs ↔ ∀ b ∈ allBounds bs, e.Admits b := by
   constructor
   · rintro ⟨hb, hκ⟩ b hb'
@@ -141,18 +144,18 @@ theorem isAdmissible_iff_allBounds (bs : List SIDBound) (e : SIDPattern α) :
     cases κ <;> simp
 
 /-- The profiles `z` (the newest first) pass the window check of every bound of `allBounds bs`. -/
-def Chk (bs : List SIDBound) (z : List Prof) : Prop :=
+@[expose] def Chk (bs : List SIDBound) (z : List Prof) : Prop :=
   ∀ b ∈ allBounds bs, ((z.map (cnt b)).take b.l).sum ≤ b.m
 
 instance (bs : List SIDBound) : DecidablePred (Chk bs) := fun z => by
   unfold Chk; infer_instance
 
 /-- The window checks along the profiles `P`, after the profiles `r` (the newest first). -/
-def WinL (bs : List SIDBound) : List Prof → List Prof → Prop
+private def WinL (bs : List SIDBound) : List Prof → List Prof → Prop
   | _, [] => True
   | r, x :: P => Chk bs (x :: r) ∧ WinL bs (x :: r) P
 
-theorem winL_iff (bs : List SIDBound) : ∀ (r P : List Prof),
+private theorem winL_iff (bs : List SIDBound) : ∀ (r P : List Prof),
     WinL bs r P ↔ ∀ i, 0 < i → i ≤ P.length → Chk bs ((P.take i).reverse ++ r)
   | r, [] => by simp only [WinL, List.length_nil, true_iff]; intro i _ _; omega
   | r, x :: P => by
@@ -167,10 +170,10 @@ theorem winL_iff (bs : List SIDBound) : ∀ (r P : List Prof),
       exact ⟨by simpa using h 1 one_pos (by simp), fun i hi hi' => by
         simpa using h (i + 1) (by omega) (by simpa using hi')⟩
 
-theorem winL_nil_iff (bs : List SIDBound) (P : List Prof) :
+private theorem winL_nil_iff (bs : List SIDBound) (P : List Prof) :
     WinL bs [] P ↔ ∀ b ∈ allBounds bs,
-      IsWindowedSum b.m b.l (fun k => cnt b (P.getD k (0, false, false))) := by
-  have hg : ∀ b, (fun k => cnt b (P.getD k (0, false, false))) =
+      IsWindowedSum b.m b.l (fun k => cnt b (P.getD k ⟨0, false, false⟩)) := by
+  have hg : ∀ b, (fun k => cnt b (P.getD k ⟨0, false, false⟩)) =
       fun k => (P.map (cnt b)).getD k 0 := fun b => funext fun k => by
     rcases h : P[k]? with _ | x <;> simp [List.getD_eq_getElem?_getD, h, cnt]
   simp only [winL_iff, List.append_nil, Chk, hg, isWindowedSum_getD_iff, List.length_map,
@@ -187,27 +190,28 @@ theorem winL_nil_iff (bs : List SIDBound) (P : List Prof) :
 
 /-- What one action does to the window check: an insertion, or the errors at a consumed input
 position (deleted, substituted). -/
-inductive Kd where
+private inductive Kd where
   | ins
   | pos (d s : Bool)
 
 /-- Adds `n` insertions to the first profile. -/
-def bumpBy (n : ℕ) : List Prof → List Prof
+private def bumpBy (n : ℕ) : List Prof → List Prof
   | [] => []
-  | x :: P => (x.1 + n, x.2) :: P
+  | x :: P => { x with ins := x.ins + n } :: P
 
-theorem bumpBy_bumpBy (p q : ℕ) (P : List Prof) : bumpBy p (bumpBy q P) = bumpBy (q + p) P := by
+private theorem bumpBy_bumpBy (p q : ℕ) (P : List Prof) :
+    bumpBy p (bumpBy q P) = bumpBy (q + p) P := by
   cases P <;> simp [bumpBy, Nat.add_assoc]
 
-theorem bumpBy_zero (P : List Prof) : bumpBy 0 P = P := by cases P <;> simp [bumpBy]
+private theorem bumpBy_zero (P : List Prof) : bumpBy 0 P = P := by cases P <;> simp [bumpBy]
 
 /-- The profiles of the input positions `0, …, |w|` produced by the kinds `ks`. -/
-def profs : List Kd → List Prof
-  | [] => [(0, false, false)]
+private def profs : List Kd → List Prof
+  | [] => [⟨0, false, false⟩]
   | .ins :: ks => bumpBy 1 (profs ks)
-  | .pos d s :: ks => (0, d, s) :: profs ks
+  | .pos d s :: ks => ⟨0, d, s⟩ :: profs ks
 
-theorem profs_ne_nil : ∀ ks : List Kd, profs ks ≠ []
+private theorem profs_ne_nil : ∀ ks : List Kd, profs ks ≠ []
   | [] => by simp [profs]
   | .ins :: ks => by
     have := profs_ne_nil ks
@@ -218,12 +222,12 @@ theorem profs_ne_nil : ∀ ks : List Kd, profs ks ≠ []
 
 /-- The window checks along the kinds `ks`, with `p` pending insertions and the earlier profiles
 `r` (the newest first). -/
-def WM (bs : List SIDBound) : ℕ → List Prof → List Kd → Prop
-  | p, r, [] => Chk bs ((p, false, false) :: r)
+private def WM (bs : List SIDBound) : ℕ → List Prof → List Kd → Prop
+  | p, r, [] => Chk bs (⟨p, false, false⟩ :: r)
   | p, r, .ins :: ks => WM bs (p + 1) r ks
-  | p, r, .pos d s :: ks => Chk bs ((p, d, s) :: r) ∧ WM bs 0 ((p, d, s) :: r) ks
+  | p, r, .pos d s :: ks => Chk bs (⟨p, d, s⟩ :: r) ∧ WM bs 0 (⟨p, d, s⟩ :: r) ks
 
-theorem wm_iff (bs : List SIDBound) :
+private theorem wm_iff (bs : List SIDBound) :
     ∀ (ks : List Kd) (p : ℕ) (r : List Prof), WM bs p r ks ↔ WinL bs r (bumpBy p (profs ks))
   | [], p, r => by simp [WM, profs, bumpBy, WinL]
   | .ins :: ks, p, r => by
@@ -236,20 +240,20 @@ theorem wm_iff (bs : List SIDBound) :
 
 /-- The symbols that inserted and substituted symbols are drawn from: those of `K`, and
 `default`. -/
-def syms [Inhabited α] [DecidableEq α] (K : Finset (List α)) : Finset α :=
+@[expose] def syms [Inhabited α] [DecidableEq α] (K : Finset (List α)) : Finset α :=
   insert default (K.biUnion fun w => w.toFinset)
 
 variable [Inhabited α] [DecidableEq α] {K : Finset (List α)}
 
-theorem sym_mem_syms (p : CodePos K) : p.sym ∈ syms K := by
+private theorem sym_mem_syms (p : CodePos K) : p.sym ∈ syms K := by
   simp only [syms, Finset.mem_insert, Finset.mem_biUnion, List.mem_toFinset]
   exact Or.inr ⟨p.1.val, p.1.property, List.getElem_mem _⟩
 
 /-- The retraction of `α` onto `syms K`. -/
-def toSym (K : Finset (List α)) (c : α) : syms K :=
+private def toSym (K : Finset (List α)) (c : α) : syms K :=
   if h : c ∈ syms K then ⟨c, h⟩ else ⟨default, by simp [syms]⟩
 
-theorem toSym_sym (p : CodePos K) : (toSym K p.sym).val = p.sym := by
+private theorem toSym_sym (p : CodePos K) : (toSym K p.sym).val = p.sym := by
   unfold toSym
   split
   · rfl
@@ -266,7 +270,7 @@ inductive Act where
 namespace Act
 
 /-- Actions as a sum type. -/
-def equiv : Act K ≃ syms K ⊕ (CodePos K × syms K) ⊕ CodePos K where
+@[expose] def equiv : Act K ≃ syms K ⊕ (CodePos K × syms K) ⊕ CodePos K where
   toFun
     | ins c => .inl c
     | pass p c => .inr (.inl (p, c))
@@ -286,19 +290,19 @@ instance : DecidableEq (Act K) :=
 instance : Fintype (Act K) := Fintype.ofEquiv _ equiv.symm
 
 /-- The emitted output symbol. -/
-@[simp] def emit : Act K → Option α
+@[expose, simp] def emit : Act K → Option α
   | ins c => some c.val
   | pass _ c => some c.val
   | del _ => none
 
 /-- The consumed input position. -/
-@[simp] def pos? : Act K → Option (CodePos K)
+@[expose, simp] def pos? : Act K → Option (CodePos K)
   | ins _ => none
   | pass p _ => some p
   | del p => some p
 
 /-- The effect on the window checks. -/
-@[simp] def kind : Act K → Kd
+@[simp] private def kind : Act K → Kd
   | ins _ => .ins
   | pass p c => .pos false (decide (c.val ≠ p.sym))
   | del _ => .pos true false
@@ -306,7 +310,7 @@ instance : Fintype (Act K) := Fintype.ofEquiv _ equiv.symm
 end Act
 
 /-- The error pattern of a list of actions. -/
-def patOf : List (Act K) → SIDPattern α
+private def patOf : List (Act K) → SIDPattern α
   | [] => fun _ => default
   | .ins c :: A => fun k => if k = 0 then { patOf A 0 with ins := c.val :: (patOf A 0).ins }
       else patOf A k
@@ -317,8 +321,8 @@ def patOf : List (Act K) → SIDPattern α
       | 0 => { del := true }
       | k + 1 => patOf A k
 
-theorem profOf_patOf : ∀ (A : List (Act K)) (k : ℕ),
-    profOf (patOf A k) = (profs (A.map Act.kind)).getD k (0, false, false)
+private theorem profOf_patOf : ∀ (A : List (Act K)) (k : ℕ),
+    profOf (patOf A k) = (profs (A.map Act.kind)).getD k ⟨0, false, false⟩
   | [], k => by
     rcases k with _ | k <;> simp [patOf, profs]
   | .ins c :: A, k => by
@@ -344,7 +348,7 @@ theorem profOf_patOf : ∀ (A : List (Act K)) (k : ℕ),
     · simp [patOf, Act.kind, profs, profOf]
     · simpa [patOf, Act.kind, profs] using profOf_patOf A k
 
-theorem isAdmissible_patOf_iff (bs : List SIDBound) (A : List (Act K)) :
+private theorem isAdmissible_patOf_iff (bs : List SIDBound) (A : List (Act K)) :
     (patOf A).IsAdmissible bs ↔ WM bs 0 [] (A.map Act.kind) := by
   rw [isAdmissible_iff_allBounds, wm_iff]
   rw [bumpBy_zero, winL_nil_iff]
@@ -352,9 +356,9 @@ theorem isAdmissible_patOf_iff (bs : List SIDBound) (A : List (Act K)) :
   simp only [SIDPattern.Admits, count_eq_cnt, profOf_patOf]
 
 /-- The consumed input word. -/
-def consumed (A : List (Act K)) : List α := (A.filterMap Act.pos?).map CodePos.sym
+private def consumed (A : List (Act K)) : List α := (A.filterMap Act.pos?).map CodePos.sym
 
-theorem edit_patOf : ∀ A : List (Act K),
+private theorem edit_patOf : ∀ A : List (Act K),
     (patOf A).editList (consumed A) ++ (patOf A (consumed A).length).ins = A.filterMap Act.emit
   | [] => by simp [consumed, patOf, SIDPattern.editList]
   | .ins c :: A => by
@@ -383,18 +387,18 @@ theorem edit_patOf : ∀ A : List (Act K),
 /-! ### From error patterns to actions -/
 
 /-- The insertion actions of the symbols `xs`, retracted to `syms K`. -/
-def insActs (K : Finset (List α)) (xs : List α) : List (Act K) :=
+private def insActs (K : Finset (List α)) (xs : List α) : List (Act K) :=
   xs.map fun c => .ins (toSym K c)
 
 /-- The actions that apply the pattern `e` to the input positions `ps`, with all inserted and
 substituted symbols retracted to `syms K`. -/
-def actsOf (e : SIDPattern α) : List (CodePos K) → List (Act K)
+private def actsOf (e : SIDPattern α) : List (CodePos K) → List (Act K)
   | [] => insActs K (e 0).ins
   | p :: ps => insActs K (e 0).ins ++
       (if (e 0).del then Act.del p else .pass p (toSym K ((e 0).sub.getD p.sym))) ::
         actsOf (fun k => e (k + 1)) ps
 
-theorem filterMap_pos_actsOf : ∀ (e : SIDPattern α) (ps : List (CodePos K)),
+private theorem filterMap_pos_actsOf : ∀ (e : SIDPattern α) (ps : List (CodePos K)),
     (actsOf e ps).filterMap Act.pos? = ps
   | e, [] => by simp [actsOf, insActs, List.filterMap_map, Function.comp_def]
   | e, p :: ps => by
@@ -402,7 +406,7 @@ theorem filterMap_pos_actsOf : ∀ (e : SIDPattern α) (ps : List (CodePos K)),
     by_cases hd : (e 0).del <;>
       simp [actsOf, insActs, List.filterMap_map, Function.comp_def, hd, this]
 
-theorem filterMap_emit_actsOf : ∀ (e : SIDPattern α) (ps : List (CodePos K)),
+private theorem filterMap_emit_actsOf : ∀ (e : SIDPattern α) (ps : List (CodePos K)),
     (actsOf e ps).filterMap Act.emit =
       (e.editList (ps.map CodePos.sym) ++ (e ps.length).ins).map fun c => (toSym K c).val
   | e, [] => by
@@ -413,7 +417,7 @@ theorem filterMap_emit_actsOf : ∀ (e : SIDPattern α) (ps : List (CodePos K)),
       simp [actsOf, insActs, List.filterMap_map, Function.comp_def, hd, this,
         SIDPattern.editList, SIDEdit.apply, List.filterMap_cons]
 
-theorem patOf_insActs (xs : List α) (A : List (Act K)) (k : ℕ) :
+private theorem patOf_insActs (xs : List α) (A : List (Act K)) (k : ℕ) :
     patOf (insActs K xs ++ A) k = if k = 0 then
       { patOf A 0 with ins := xs.map (fun c => (toSym K c).val) ++ (patOf A 0).ins }
       else patOf A k := by
@@ -428,7 +432,7 @@ theorem patOf_insActs (xs : List α) (A : List (Act K)) (k : ℕ) :
     · rw [ih k]
       simp [hk]
 
-theorem le_patOf_actsOf : ∀ (e : SIDPattern α) (ps : List (CodePos K)) (k : ℕ),
+private theorem le_patOf_actsOf : ∀ (e : SIDPattern α) (ps : List (CodePos K)) (k : ℕ),
     (patOf (actsOf e ps) k).Le (e k)
   | e, [], k => by
     have := patOf_insActs (K := K) (e 0).ins [] k
@@ -453,14 +457,14 @@ theorem le_patOf_actsOf : ∀ (e : SIDPattern α) (ps : List (CodePos K)) (k : �
     · obtain ⟨k, rfl⟩ := Nat.exists_eq_succ_of_ne_zero hk
       exact le_patOf_actsOf (fun k => e (k + 1)) ps k
 
-theorem isAdmissible_patOf_actsOf {bs : List SIDBound} {e : SIDPattern α}
+private theorem isAdmissible_patOf_actsOf {bs : List SIDBound} {e : SIDPattern α}
     (he : e.IsAdmissible bs) (ps : List (CodePos K)) : (patOf (actsOf e ps)).IsAdmissible bs := by
   rw [isAdmissible_iff_allBounds] at he ⊢
   exact fun b hb => (he b hb).mono fun k => SIDEdit.count_le_count (le_patOf_actsOf e ps k) _
 
 /-! ### The side machine -/
 
-theorem sum_le_iff_of_close {f g : Prof → ℕ} {m : ℕ}
+private theorem sum_le_iff_of_close {f g : Prof → ℕ} {m : ℕ}
     (h : ∀ y, f y = g y ∨ (m < f y ∧ m < g y)) (L : List Prof) :
     (L.map f).sum ≤ m ↔ (L.map g).sum ≤ m := by
   by_cases hall : ∀ y ∈ L, f y = g y
@@ -475,58 +479,77 @@ theorem sum_le_iff_of_close {f g : Prof → ℕ} {m : ℕ}
 variable (bs : List SIDBound)
 
 /-- The cap on pending insertions: larger than every `m` of `allBounds bs`. -/
-def capC : ℕ := ((allBounds bs).map (·.m)).sum + 1
+@[expose] def capC : ℕ := ((allBounds bs).map (·.m)).sum + 1
 
 /-- The length of the profile history: at least every window length minus one. -/
-def histH : ℕ := ((allBounds bs).map (·.l)).sum
+@[expose] def histH : ℕ := ((allBounds bs).map (·.l)).sum
 
-theorem lt_capC : ∀ b ∈ allBounds bs, b.m < capC bs := fun _ hb =>
+private theorem lt_capC : ∀ b ∈ allBounds bs, b.m < capC bs := fun _ hb =>
   Nat.lt_succ_of_le (List.le_sum_of_mem (List.mem_map_of_mem hb))
 
-theorem le_histH : ∀ b ∈ allBounds bs, b.l ≤ histH bs + 1 := fun _ hb =>
+private theorem le_histH : ∀ b ∈ allBounds bs, b.l ≤ histH bs + 1 := fun _ hb =>
   (List.le_sum_of_mem (List.mem_map_of_mem hb)).trans (Nat.le_succ _)
 
 /-- A profile with the insertion count capped at `capC bs`. -/
-abbrev CProf := Fin (capC bs + 1) × Bool × Bool
+abbrev CProf := Profile (Fin (capC bs + 1))
 
 /-- The profile of a capped profile. -/
-def toProf (y : CProf bs) : Prof := (y.1.val, y.2)
+@[expose] def toProf (y : CProf bs) : Prof := ⟨y.ins.val, y.del, y.sub⟩
 
 /-- Caps a number at `capC bs`. -/
-def capN (p : ℕ) : Fin (capC bs + 1) := ⟨min p (capC bs), by omega⟩
+@[expose] def capN (p : ℕ) : Fin (capC bs + 1) := ⟨min p (capC bs), by omega⟩
 
 /-- Caps the insertion count of a profile. -/
-def capP (x : Prof) : CProf bs := (capN bs x.1, x.2)
+@[expose] def capP (x : Prof) : CProf bs := ⟨capN bs x.ins, x.del, x.sub⟩
 
 variable (K) in
-/-- A side state: the last consumed codeword position, the pending insertions (capped), and the
-capped profiles of the last `histH bs` input positions (the newest first, padded). -/
-abbrev SideState := Option (CodePos K) × Fin (capC bs + 1) × List.Vector (CProf bs) (histH bs)
+/-- The state of one side of the joint automaton. -/
+structure SideState where
+  /-- The last consumed codeword position, if any. -/
+  last : Option (CodePos K)
+  /-- The insertions pending before the next input position, capped at `capC bs`. -/
+  pending : Fin (capC bs + 1)
+  /-- The capped profiles of the last `histH bs` input positions (the newest first, padded). -/
+  hist : List.Vector (CProf bs) (histH bs)
+  deriving DecidableEq
+
+variable (K) in
+/-- Side states as tuples. -/
+@[expose] def SideState.equiv :
+    SideState K bs ≃ Option (CodePos K) × Fin (capC bs + 1) × List.Vector (CProf bs) (histH bs)
+    where
+  toFun s := (s.last, s.pending, s.hist)
+  invFun := fun (q, pc, h) => ⟨q, pc, h⟩
+  left_inv _ := rfl
+  right_inv _ := rfl
+
+instance : Fintype (SideState K bs) := Fintype.ofEquiv _ (SideState.equiv K bs).symm
 
 /-- The history of the profiles `r` (the newest first). -/
-def histOf (r : List Prof) : List.Vector (CProf bs) (histH bs) :=
-  ⟨((r ++ List.replicate (histH bs) (0, false, false)).map (capP bs)).take (histH bs),
+@[expose] def histOf (r : List Prof) : List.Vector (CProf bs) (histH bs) :=
+  ⟨((r ++ List.replicate (histH bs) (⟨0, false, false⟩ : Prof)).map (capP bs)).take (histH bs),
     by simp⟩
 
 /-- Adds the newest profile `y` to the history `h`. -/
-def pushH (y : CProf bs) (h : List.Vector (CProf bs) (histH bs)) :
+@[expose] def pushH (y : CProf bs) (h : List.Vector (CProf bs) (histH bs)) :
     List.Vector (CProf bs) (histH bs) :=
   ⟨(y :: h.toList).take (histH bs), by simp⟩
 
 /-- The window checks for the newest profile `y` after the history `h`. -/
-def ChkC (y : CProf bs) (h : List.Vector (CProf bs) (histH bs)) : Prop :=
+@[expose] def ChkC (y : CProf bs) (h : List.Vector (CProf bs) (histH bs)) : Prop :=
   Chk bs ((y :: h.toList).map (toProf bs))
 
-instance (y : CProf bs) (h : List.Vector (CProf bs) (histH bs)) : Decidable (ChkC bs y h) := by
+instance (y : CProf bs) (h : List.Vector (CProf bs) (histH bs)) :
+    Decidable (ChkC bs y h) := by
   unfold ChkC; infer_instance
 
-theorem pushH_histOf (x : Prof) (r : List Prof) :
+private theorem pushH_histOf (x : Prof) (r : List Prof) :
     pushH bs (capP bs x) (histOf bs r) = histOf bs (x :: r) := by
   apply Subtype.ext
   simp only [pushH, histOf, List.Vector.toList, List.cons_append, List.map_cons]
   cases histH bs <;> simp [List.take_take]
 
-theorem chkC_iff (x : Prof) (r : List Prof) :
+private theorem chkC_iff (x : Prof) (r : List Prof) :
     ChkC bs (capP bs x) (histOf bs r) ↔ Chk bs (x :: r) := by
   unfold ChkC Chk
   refine forall₂_congr fun b hb => ?_
@@ -534,7 +557,7 @@ theorem chkC_iff (x : Prof) (r : List Prof) :
   have hm := lt_capC bs b hb
   have hclose : ∀ y, cnt b (toProf bs (capP bs y)) = cnt b y ∨
       (b.m < cnt b (toProf bs (capP bs y)) ∧ b.m < cnt b y) := fun y => by
-    by_cases hy : y.1 ≤ capC bs
+    by_cases hy : y.ins ≤ capC bs
     · left; simp [toProf, capP, capN, min_eq_left hy]
     · by_cases hi : SIDKind.ins ∈ b.kinds
       · right; simp only [cnt, toProf, capP, capN, hi, ite_true]; omega
@@ -558,47 +581,47 @@ theorem chkC_iff (x : Prof) (r : List Prof) :
   rw [key, List.sum_append, List.sum_replicate, smul_zero, add_zero, ← List.map_take,
     sum_le_iff_of_close hclose]
 
-theorem capN_succ (p : ℕ) : capN bs ((capN bs p).val + 1) = capN bs (p + 1) := by
+private theorem capN_succ (p : ℕ) : capN bs ((capN bs p).val + 1) = capN bs (p + 1) := by
   apply Fin.ext
   simp only [capN]
   omega
 
 /-- A step on a consumed input position `p` with deletion flag `d` and substitution flag `sb`. -/
-def posStep (q : Option (CodePos K)) (pc : Fin (capC bs + 1))
-    (h : List.Vector (CProf bs) (histH bs)) (p : CodePos K) (d sb : Bool) :
+@[expose] def posStep (s : SideState K bs) (p : CodePos K) (d sb : Bool) :
     Option (SideState K bs) :=
-  if Follows q p ∧ ChkC bs (pc, d, sb) h then some (some p, capN bs 0, pushH bs (pc, d, sb) h)
+  if Follows s.last p ∧ ChkC bs ⟨s.pending, d, sb⟩ s.hist then
+    some ⟨some p, capN bs 0, pushH bs ⟨s.pending, d, sb⟩ s.hist⟩
   else none
 
 /-- One step of a side. -/
-def sideStep : SideState K bs → Act K → Option (SideState K bs)
-  | (q, pc, h), .ins _ => some (q, capN bs (pc.val + 1), h)
-  | (q, pc, h), .pass p c => posStep bs q pc h p false (decide (c.val ≠ p.sym))
-  | (q, pc, h), .del p => posStep bs q pc h p true false
+@[expose] def sideStep : SideState K bs → Act K → Option (SideState K bs)
+  | s, .ins _ => some ⟨s.last, capN bs (s.pending.val + 1), s.hist⟩
+  | s, .pass p c => posStep bs s p false (decide (c.val ≠ p.sym))
+  | s, .del p => posStep bs s p true false
 
 /-- A side may stop: its factorization ends at a codeword end and the final window checks pass. -/
-def SideFinal : SideState K bs → Prop
-  | (q, pc, h) => Boundary q ∧ ChkC bs (pc, false, false) h
+@[expose] def SideFinal : SideState K bs → Prop
+  | s => Boundary s.last ∧ ChkC bs ⟨s.pending, false, false⟩ s.hist
 
-instance : DecidablePred (SideFinal (K := K) bs) := fun (_, _, _) => by
+instance : DecidablePred (SideFinal (K := K) bs) := fun _ => by
   unfold SideFinal; infer_instance
 
 /-- Runs a side on a list of actions. -/
-def sideRun : SideState K bs → List (Act K) → Option (SideState K bs)
+private def sideRun : SideState K bs → List (Act K) → Option (SideState K bs)
   | s, [] => some s
   | s, a :: A => (sideStep bs s a).bind fun t => sideRun t A
 
 /-- A run of a side ends in a final state. -/
-def SAcc : Option (SideState K bs) → Prop
+private def SAcc : Option (SideState K bs) → Prop
   | none => False
   | some s => SideFinal bs s
 
-theorem sAcc_posStep (q : Option (CodePos K)) (p : ℕ) (r : List Prof) (p' : CodePos K)
+private theorem sAcc_posStep (q : Option (CodePos K)) (p : ℕ) (r : List Prof) (p' : CodePos K)
     (d sb : Bool) (A : List (Act K)) :
-    SAcc bs ((posStep bs q (capN bs p) (histOf bs r) p' d sb).bind fun t => sideRun bs t A) ↔
-      Follows q p' ∧ Chk bs ((p, d, sb) :: r) ∧
-        SAcc bs (sideRun bs (some p', capN bs 0, histOf bs ((p, d, sb) :: r)) A) := by
-  have hc := chkC_iff bs (p, d, sb) r
+    SAcc bs ((posStep bs ⟨q, capN bs p, histOf bs r⟩ p' d sb).bind fun t => sideRun bs t A) ↔
+      Follows q p' ∧ Chk bs (⟨p, d, sb⟩ :: r) ∧
+        SAcc bs (sideRun bs ⟨some p', capN bs 0, histOf bs (⟨p, d, sb⟩ :: r)⟩ A) := by
+  have hc := chkC_iff bs ⟨p, d, sb⟩ r
   simp only [capP] at hc
   rw [posStep]
   split_ifs with h
@@ -608,11 +631,11 @@ theorem sAcc_posStep (q : Option (CodePos K)) (p : ℕ) (r : List Prof) (p' : Co
     rintro ⟨h₁, h₂, -⟩
     exact h ⟨h₁, hc.2 h₂⟩
 
-theorem sAcc_sideRun_iff : ∀ (A : List (Act K)) (q : Option (CodePos K)) (p : ℕ)
-    (r : List Prof), SAcc bs (sideRun bs (q, capN bs p, histOf bs r) A) ↔
+private theorem sAcc_sideRun_iff : ∀ (A : List (Act K)) (q : Option (CodePos K)) (p : ℕ)
+    (r : List Prof), SAcc bs (sideRun bs ⟨q, capN bs p, histOf bs r⟩ A) ↔
       Trace q (A.filterMap Act.pos?) ∧ WM bs p r (A.map Act.kind)
   | [], q, p, r => by
-    have := chkC_iff bs (p, false, false) r
+    have := chkC_iff bs ⟨p, false, false⟩ r
     simp only [capP] at this
     simp [sideRun, SAcc, SideFinal, Trace, WM, this]
   | .ins c :: A, q, p, r => by
@@ -629,9 +652,9 @@ theorem sAcc_sideRun_iff : ∀ (A : List (Act K)) (q : Option (CodePos K)) (p : 
     tauto
 
 /-- The start state of a side. -/
-def sideStart : SideState K bs := (none, capN bs 0, histOf bs [])
+@[expose] def sideStart : SideState K bs := ⟨none, capN bs 0, histOf bs []⟩
 
-theorem sAcc_sideRun_start_iff (A : List (Act K)) :
+private theorem sAcc_sideRun_start_iff (A : List (Act K)) :
     SAcc bs (sideRun bs (sideStart bs) A) ↔
       Trace none (A.filterMap Act.pos?) ∧ (patOf A).IsAdmissible bs := by
   rw [sideStart, sAcc_sideRun_iff, isAdmissible_patOf_iff]
@@ -652,25 +675,25 @@ instance : DecidableEq (JState K bs) :=
   inferInstanceAs (DecidableEq (Option (_ × _)))
 
 /-- The symbol an optional action emits. -/
-def em (x : Option (Act K)) : Option α := x.bind Act.emit
+@[expose] def em (x : Option (Act K)) : Option α := x.bind Act.emit
 
 /-- A step of a side on an optional action. -/
-def oStep (s : SideState K bs) : Option (Act K) → Option (SideState K bs)
+@[expose] def oStep (s : SideState K bs) : Option (Act K) → Option (SideState K bs)
   | none => some s
   | some a => sideStep bs s a
 
 /-- Pairs two optional side states. -/
-def pairO (o₁ o₂ : Option (SideState K bs)) : JState K bs :=
+@[expose] def pairO (o₁ o₂ : Option (SideState K bs)) : JState K bs :=
   o₁.bind fun t₁ => o₂.map fun t₂ => (t₁, t₂)
 
 /-- The transition function: both sides must emit the same symbol, or nothing. -/
-def jStep : JState K bs → JLetter K → JState K bs
+@[expose] def jStep : JState K bs → JLetter K → JState K bs
   | none, _ => none
   | some (s₁, s₂), x => if em x.1 = em x.2 then pairO bs (oStep bs s₁ x.1) (oStep bs s₂ x.2)
       else none
 
 /-- The accepting states: both sides may stop. -/
-def JAcc : JState K bs → Prop
+@[expose] def JAcc : JState K bs → Prop
   | none => False
   | some (s₁, s₂) => SideFinal bs s₁ ∧ SideFinal bs s₂
 
@@ -681,7 +704,7 @@ instance : DecidablePred (JAcc (K := K) bs)
 variable (K) in
 /-- The joint automaton of `sid bs` and `K`: its runs are the ways in which two messages over `K`
 produce one common output. -/
-def editDFA : DFA (JLetter K) (JState K bs) where
+@[expose] def editDFA : DFA (JLetter K) (JState K bs) where
   step := jStep bs
   start := some (sideStart bs, sideStart bs)
   accept := {s | JAcc bs s}
@@ -689,14 +712,12 @@ def editDFA : DFA (JLetter K) (JState K bs) where
 instance : DecidablePred (· ∈ (editDFA K bs).accept) :=
   inferInstanceAs (DecidablePred (JAcc bs))
 
-theorem editDFA_step : (editDFA K bs).step = jStep bs := rfl
-
-theorem evalFrom_none (z : List (JLetter K)) : (editDFA K bs).evalFrom none z = none := by
+private theorem evalFrom_none (z : List (JLetter K)) : (editDFA K bs).evalFrom none z = none := by
   induction z with
   | nil => rfl
   | cons x z ih => rw [DFA.evalFrom_cons]; exact ih
 
-theorem bind_oStep (s : SideState K bs) (x : JLetter K) (z : List (JLetter K))
+private theorem bind_oStep (s : SideState K bs) (x : JLetter K) (z : List (JLetter K))
     (f : JLetter K → Option (Act K)) :
     (oStep bs s (f x)).bind (fun t => sideRun bs t (z.filterMap f)) =
       sideRun bs s ((x :: z).filterMap f) := by
@@ -704,7 +725,7 @@ theorem bind_oStep (s : SideState K bs) (x : JLetter K) (z : List (JLetter K))
   · simp [oStep, h]
   · simp [oStep, h, sideRun]
 
-theorem jAcc_evalFrom_iff : ∀ (z : List (JLetter K)) (o₁ o₂ : Option (SideState K bs)),
+private theorem jAcc_evalFrom_iff : ∀ (z : List (JLetter K)) (o₁ o₂ : Option (SideState K bs)),
     JAcc bs ((editDFA K bs).evalFrom (pairO bs o₁ o₂) z) ↔ (∀ x ∈ z, em x.1 = em x.2) ∧
       SAcc bs (o₁.bind fun t => sideRun bs t (z.filterMap Prod.fst)) ∧
       SAcc bs (o₂.bind fun t => sideRun bs t (z.filterMap Prod.snd))
@@ -719,7 +740,7 @@ theorem jAcc_evalFrom_iff : ∀ (z : List (JLetter K)) (o₁ o₂ : Option (Side
     rw [evalFrom_none]
     simp [JAcc, SAcc]
   | x :: z, some s₁, some s₂ => by
-    rw [DFA.evalFrom_cons, editDFA_step]
+    rw [DFA.evalFrom_cons]
     change JAcc bs ((editDFA K bs).evalFrom (jStep bs (some (s₁, s₂)) x) z) ↔ _
     rw [jStep]
     split_ifs with hx
@@ -730,12 +751,12 @@ theorem jAcc_evalFrom_iff : ∀ (z : List (JLetter K)) (o₁ o₂ : Option (Side
       exact fun h => hx h.1.1
 
 /-- The input symbol consumed by the first side. -/
-def out₁ (x : JLetter K) : Option α := x.1.bind fun a => a.pos?.map CodePos.sym
+@[expose] def out₁ (x : JLetter K) : Option α := x.1.bind fun a => a.pos?.map CodePos.sym
 
 /-- The input symbol consumed by the second side. -/
-def out₂ (x : JLetter K) : Option α := x.2.bind fun a => a.pos?.map CodePos.sym
+@[expose] def out₂ (x : JLetter K) : Option α := x.2.bind fun a => a.pos?.map CodePos.sym
 
-theorem filterMap_out (f : JLetter K → Option (Act K)) (z : List (JLetter K)) :
+private theorem filterMap_out (f : JLetter K → Option (Act K)) (z : List (JLetter K)) :
     z.filterMap (fun x => (f x).bind fun a => a.pos?.map CodePos.sym) =
       consumed (z.filterMap f) := by
   induction z with
@@ -746,13 +767,14 @@ theorem filterMap_out (f : JLetter K → Option (Act K)) (z : List (JLetter K)) 
       exact ih
     · rcases hp : a.pos? with _ | p <;> simp_all [consumed]
 
-theorem filterMap_emit_filterMap (f : JLetter K → Option (Act K)) (z : List (JLetter K)) :
+private theorem filterMap_emit_filterMap (f : JLetter K → Option (Act K)) (z : List (JLetter K)) :
     (z.filterMap f).filterMap Act.emit = z.filterMap fun x => em (f x) := by
   rw [List.filterMap_filterMap]
   rfl
 
 /-- Two action lists with the same emitted symbols interleave into a run of letters. -/
-theorem exists_merge : ∀ (A₁ A₂ : List (Act K)), A₁.filterMap Act.emit = A₂.filterMap Act.emit →
+private theorem exists_merge : ∀ (A₁ A₂ : List (Act K)),
+    A₁.filterMap Act.emit = A₂.filterMap Act.emit →
     ∃ z : List (JLetter K), z.filterMap Prod.fst = A₁ ∧ z.filterMap Prod.snd = A₂ ∧
       ∀ x ∈ z, em x.1 = em x.2
   | [], [], _ => ⟨[], rfl, rfl, by simp⟩
@@ -790,10 +812,10 @@ theorem exists_merge : ∀ (A₁ A₂ : List (Act K)), A₁.filterMap Act.emit =
     exact ⟨trivial, h₃⟩
 termination_by A₁ A₂ => A₁.length + A₂.length
 
-theorem filterMap_out₁ (z : List (JLetter K)) :
+private theorem filterMap_out₁ (z : List (JLetter K)) :
     z.filterMap out₁ = consumed (z.filterMap Prod.fst) := filterMap_out Prod.fst z
 
-theorem filterMap_out₂ (z : List (JLetter K)) :
+private theorem filterMap_out₂ (z : List (JLetter K)) :
     z.filterMap out₂ = consumed (z.filterMap Prod.snd) := filterMap_out Prod.snd z
 
 end SIDDecide
@@ -802,7 +824,7 @@ open SIDCorrecting SIDDecide
 
 variable [DecidableEq α] [Inhabited α] {bs : List SIDBound}
 
-theorem mem_finMessages_of_trace {K : Finset (List α)} {A : List (Act K)}
+private theorem mem_finMessages_of_trace {K : Finset (List α)} {A : List (Act K)}
     (h : Trace none (A.filterMap Act.pos?)) :
     WordSchema.fin (consumed A) ∈ finMessages (K : Set (List α)) := by
   obtain ⟨L, hL⟩ := (trace_none_iff _).1 h
@@ -810,12 +832,12 @@ theorem mem_finMessages_of_trace {K : Finset (List α)} {A : List (Act K)}
   obtain ⟨c, -, rfl⟩ := List.mem_map.1 hw
   exact c.property
 
-theorem mem_outputs_of_sAcc {K : Finset (List α)} {A : List (Act K)}
+private theorem mem_outputs_of_sAcc {K : Finset (List α)} {A : List (Act K)}
     (h : (patOf A).IsAdmissible bs) :
     WordSchema.fin (A.filterMap Act.emit) ∈ (sid bs).outputs (.fin (consumed A)) :=
   mem_outputs_sid.2 ⟨patOf A, h, by rw [SIDPattern.edit, edit_patOf]⟩
 
-theorem exists_of_mem_accepts_editDFA {K : Finset (List α)} {z : List (JLetter K)}
+private theorem exists_of_mem_accepts_editDFA {K : Finset (List α)} {z : List (JLetter K)}
     (hz : z ∈ (editDFA K bs).accepts) (hne : z.filterMap out₁ ≠ z.filterMap out₂) :
     ∃ u ∈ finMessages (K : Set (List α)), ∃ w ∈ finMessages (K : Set (List α)), u ≠ w ∧
       ¬Disjoint ((sid bs).outputs u) ((sid bs).outputs w) := by
@@ -830,7 +852,7 @@ theorem exists_of_mem_accepts_editDFA {K : Finset (List α)} {z : List (JLetter 
   rw [filterMap_out₁, filterMap_out₂] at hne
   exact fun h => hne (WordSchema.fin.inj h)
 
-theorem mem_accepts_editDFA_of {K : Finset (List α)} {u w : WordSchema α}
+private theorem mem_accepts_editDFA_of {K : Finset (List α)} {u w : WordSchema α}
     (hu : u ∈ finMessages (K : Set (List α))) (hw : w ∈ finMessages (K : Set (List α)))
     (hne : u ≠ w) (hnd : ¬Disjoint ((sid bs).outputs u) ((sid bs).outputs w)) :
     ∃ z ∈ (editDFA K bs).accepts, z.filterMap out₁ ≠ z.filterMap out₂ := by
@@ -888,7 +910,7 @@ theorem forall_accepts_editDFA_iff (bs : List SIDBound) (K : Finset (List α)) :
 
 /-- **[JurgensenKonstantinidis1997, Theorem 4.2, p. 535], for `η = *`.** It is decidable whether
 a finite `K` is `(γ, *)`-correcting for any SID channel `γ = sid bs`. -/
-def decidableIsCorrectingSidGeneral (bs : List SIDBound) (K : Finset (List α)) :
+@[expose] def decidableIsCorrectingSidGeneral (bs : List SIDBound) (K : Finset (List α)) :
     Decidable ((sid bs).IsCorrecting (K : Set (List α))) :=
   decidable_of_iff _ ((isCorrecting_sid_iff_editDFA bs K).trans
     (and_congr_right fun _ => forall_accepts_editDFA_iff bs K)).symm

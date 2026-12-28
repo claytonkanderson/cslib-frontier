@@ -99,6 +99,12 @@ instance : Inhabited (SIDEdit α) := ⟨{}⟩
 @[simp]
 theorem ins_default : (default : SIDEdit α).ins = [] := rfl
 
+@[simp]
+theorem del_default : (default : SIDEdit α).del = false := rfl
+
+@[simp]
+theorem sub_default : (default : SIDEdit α).sub = none := rfl
+
 /-- The output for the input symbol `a`. -/
 def apply (x : SIDEdit α) (a : α) : List α :=
   x.ins ++ if x.del then [] else [x.sub.getD a]
