@@ -439,12 +439,31 @@ instance : DecidableEq (JointState bs K) :=
 
 /-- A letter of the joint automaton: a position in each factorization and a bit of each
 substitution set. -/
-abbrev JointLetter := CodePos K × CodePos K × Bool × Bool
+structure JointLetter where
+  /-- The position in the first factorization. -/
+  pos₁ : CodePos K
+  /-- The position in the second factorization. -/
+  pos₂ : CodePos K
+  /-- The bit of the first substitution set. -/
+  sub₁ : Bool
+  /-- The bit of the second substitution set. -/
+  sub₂ : Bool
+  deriving DecidableEq
+
+/-- The letters of the joint automaton as tuples. -/
+def JointLetter.equiv : JointLetter K ≃ CodePos K × CodePos K × Bool × Bool where
+  toFun a := (a.pos₁, a.pos₂, a.sub₁, a.sub₂)
+  invFun := fun (p₁, p₂, s₁, s₂) => ⟨p₁, p₂, s₁, s₂⟩
+  left_inv _ := rfl
+  right_inv _ := rfl
+
+instance : Fintype (JointLetter K) := Fintype.ofEquiv _ (JointLetter.equiv K).symm
 
 /-- The step condition of the joint automaton. -/
 def StepOk (q₁ q₂ : Option (CodePos K)) (h₁ h₂ : List Bool) (a : JointLetter K) : Prop :=
-  Follows q₁ a.1 ∧ Follows q₂ a.2.1 ∧ (a.1.sym ≠ a.2.1.sym → a.2.2.1 = true ∨ a.2.2.2 = true) ∧
-    WindowsOk (effBounds bs) (a.2.2.1 :: h₁) ∧ WindowsOk (effBounds bs) (a.2.2.2 :: h₂)
+  Follows q₁ a.pos₁ ∧ Follows q₂ a.pos₂ ∧
+    (a.pos₁.sym ≠ a.pos₂.sym → a.sub₁ = true ∨ a.sub₂ = true) ∧
+    WindowsOk (effBounds bs) (a.sub₁ :: h₁) ∧ WindowsOk (effBounds bs) (a.sub₂ :: h₂)
 
 instance (q₁ q₂ : Option (CodePos K)) (h₁ h₂ : List Bool) (a : JointLetter K) :
     Decidable (StepOk bs K q₁ q₂ h₁ h₂ a) := by
@@ -455,8 +474,8 @@ def jointStep : JointState bs K → JointLetter K → JointState bs K
   | none, _ => none
   | some (q₁, q₂, h₁, h₂, d), a =>
     if StepOk bs K q₁ q₂ h₁.toList h₂.toList a then
-      some (some a.1, some a.2.1, push a.2.2.1 h₁, push a.2.2.2 h₂,
-        d || decide (a.1.sym ≠ a.2.1.sym))
+      some (some a.pos₁, some a.pos₂, push a.sub₁ h₁, push a.sub₂ h₂,
+        d || decide (a.pos₁.sym ≠ a.pos₂.sym))
     else none
 
 /-- The accepting states: both factorizations end at a codeword end and the words differ. -/
@@ -489,10 +508,10 @@ theorem evalFrom_none (x : List (JointLetter K)) : (jointDFA bs K).evalFrom none
 theorem jointAccepting_evalFrom_iff : ∀ (x : List (JointLetter K)) (q₁ q₂ : Option (CodePos K))
     (r₁ r₂ : List Bool) (d : Bool),
     JointAccepting bs K ((jointDFA bs K).evalFrom (some (q₁, q₂, pad _ r₁, pad _ r₂, d)) x) ↔
-      Trace q₁ (x.map (·.1)) ∧ Trace q₂ (x.map (·.2.1)) ∧
-      (∀ a ∈ x, a.1.sym ≠ a.2.1.sym → a.2.2.1 = true ∨ a.2.2.2 = true) ∧
-      WinOk (effBounds bs) r₁ (x.map (·.2.2.1)) ∧ WinOk (effBounds bs) r₂ (x.map (·.2.2.2)) ∧
-      (d = true ∨ ∃ a ∈ x, a.1.sym ≠ a.2.1.sym)
+      Trace q₁ (x.map (·.pos₁)) ∧ Trace q₂ (x.map (·.pos₂)) ∧
+      (∀ a ∈ x, a.pos₁.sym ≠ a.pos₂.sym → a.sub₁ = true ∨ a.sub₂ = true) ∧
+      WinOk (effBounds bs) r₁ (x.map (·.sub₁)) ∧ WinOk (effBounds bs) r₂ (x.map (·.sub₂)) ∧
+      (d = true ∨ ∃ a ∈ x, a.pos₁.sym ≠ a.pos₂.sym)
   | [], q₁, q₂, r₁, r₂, d => by simp [JointAccepting, Trace, WinOk]
   | a :: x, q₁, q₂, r₁, r₂, d => by
     have hp := windowsOk_pad (le_histLen bs)
@@ -523,22 +542,22 @@ theorem exists_mem_accepts_jointDFA_imp {K : Finset (List α)} {x : List (JointL
   obtain ⟨ht₁, ht₂, hd, hw₁, hw₂, hne⟩ := this
   obtain ⟨L₁, hL₁⟩ := (trace_none_iff _).1 ht₁
   obtain ⟨L₂, hL₂⟩ := (trace_none_iff _).1 ht₂
-  have hu : x.map (·.1.sym) = (L₁.map Subtype.val).flatten := by
+  have hu : x.map (·.pos₁.sym) = (L₁.map Subtype.val).flatten := by
     rw [← map_sym_flatMap_trace, ← hL₁, List.map_map]; rfl
-  have hw : x.map (·.2.1.sym) = (L₂.map Subtype.val).flatten := by
+  have hw : x.map (·.pos₂.sym) = (L₂.map Subtype.val).flatten := by
     rw [← map_sym_flatMap_trace, ← hL₂, List.map_map]; rfl
   have hmem : ∀ L : List K, ∀ w ∈ L.map Subtype.val, w ∈ (K : Set (List α)) := fun L w hw => by
     obtain ⟨c, -, rfl⟩ := List.mem_map.1 hw
     exact c.property
-  refine ⟨.fin (x.map (·.1.sym)), ⟨L₁.map Subtype.val, hmem L₁, by rw [hu]⟩,
-    .fin (x.map (·.2.1.sym)), ⟨L₂.map Subtype.val, hmem L₂, by rw [hw]⟩, ?_, ?_⟩
+  refine ⟨.fin (x.map (·.pos₁.sym)), ⟨L₁.map Subtype.val, hmem L₁, by rw [hu]⟩,
+    .fin (x.map (·.pos₂.sym)), ⟨L₂.map Subtype.val, hmem L₂, by rw [hw]⟩, ?_, ?_⟩
   · simp only [ne_eq, WordSchema.fin.injEq]
     intro h
     obtain ⟨a, ha, hne⟩ := hne.resolve_left (by simp)
     obtain ⟨i, hi, rfl⟩ := List.getElem_of_mem ha
     exact hne (by simpa [List.getElem?_eq_getElem hi] using congrArg (·[i]?) h)
   · rw [Set.not_disjoint_iff]
-    refine common_output_of (s₁ := x.map (·.2.2.1)) (s₂ := x.map (·.2.2.2)) (by simp)
+    refine common_output_of (s₁ := x.map (·.sub₁)) (s₂ := x.map (·.sub₂)) (by simp)
       (fun i hi hne => ?_) ((winOk_nil_iff _ _).1 hw₁) ((winOk_nil_iff _ _).1 hw₂)
     have hi' : i < x.length := by simpa using hi
     have := hd x[i] (List.getElem_mem hi') (by simpa using hne)
@@ -553,15 +572,15 @@ theorem exists_mem_accepts_jointDFA_of_traces {K : Finset (List α)} {t₁ t₂ 
     (hw₁ : SubWindowed (effBounds bs) s₁) (hw₂ : SubWindowed (effBounds bs) s₂)
     (hne : t₁.map CodePos.sym ≠ t₂.map CodePos.sym) : ∃ x, x ∈ (jointDFA bs K).accepts := by
   let x : List (JointLetter K) := List.ofFn fun i : Fin t₁.length =>
-    (t₁[i], t₂[i]'(by omega), s₁[i]'(by omega), s₂[i]'(by omega))
+    ⟨t₁[i], t₂[i]'(by omega), s₁[i]'(by omega), s₂[i]'(by omega)⟩
   have hlx : x.length = t₁.length := List.length_ofFn
-  have hm₁ : x.map (·.1) = t₁ :=
+  have hm₁ : x.map (·.pos₁) = t₁ :=
     List.ext_getElem (by rw [List.length_map, hlx]) fun i _ _ => by simp [x]
-  have hm₂ : x.map (·.2.1) = t₂ :=
+  have hm₂ : x.map (·.pos₂) = t₂ :=
     List.ext_getElem (by rw [List.length_map, hlx, hlen]) fun i _ _ => by simp [x]
-  have hm₃ : x.map (·.2.2.1) = s₁ :=
+  have hm₃ : x.map (·.sub₁) = s₁ :=
     List.ext_getElem (by rw [List.length_map, hlx, hs₁]) fun i _ _ => by simp [x]
-  have hm₄ : x.map (·.2.2.2) = s₂ :=
+  have hm₄ : x.map (·.sub₂) = s₂ :=
     List.ext_getElem (by rw [List.length_map, hlx, hs₂]) fun i _ _ => by simp [x]
   refine ⟨x, (jointAccepting_evalFrom_iff bs K x none none [] [] false).2
     ⟨hm₁ ▸ ht₁, hm₂ ▸ ht₂, ?_, hm₃ ▸ (winOk_nil_iff _ _).2 hw₁, hm₄ ▸ (winOk_nil_iff _ _).2 hw₂,
