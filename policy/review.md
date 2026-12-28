@@ -168,12 +168,14 @@ Coordinators sweep expired holds (`HOLD-RELEASED by=<id> reason=expired`), expir
 A write-access non-author approves and queues the exact head via `scripts/queue_pr.py` from trusted
 `main` (approvals from review bots allowlisted in `scripts/queue_pr.py` also count as independent
 non-author reviews; `--repo OWNER/NAME` from scratch; `--wait 30` only when no notices remain
-unread). Authors
-never queue. Approve without queueing (naming the hold) for unlanded dependencies, migrations,
-pending source/notice review, maintainer holds, or required maintainer sign-off under
-[Closing the loop](workflow.md#closing-the-loop-post-mortems-and-front-door-hardening). Ordinary
-human review requests are not holds. **Every merge to `main` uses the merge queue**
-(`scripts/queue_pr.py`)—never REST merge, `merge_pull_request`, or `gh pr merge --admin` without
+unread). Authors never queue. Approve without queueing (naming the hold or missing gate) for
+unlanded dependencies, migrations, pending source/notice review, maintainer holds, a required
+second independent non-author `**APPROVE**` on routine net-positive `scripts/` or `tools/` PRs, or
+required human maintainer scope authorization under
+[Closing the loop](workflow.md#closing-the-loop-post-mortems-and-front-door-hardening) (which
+authorizes scope only and must not be labeled as human diff review unless a human actually read the
+diff). Ordinary human review requests are not holds. **Every merge to `main` uses the merge queue**
+(`scripts/queue_pr.py`), never REST merge, `merge_pull_request`, or `gh pr merge --admin` without
 explicit maintainer request on that PR.
 
 #### Declared dependencies
