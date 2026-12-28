@@ -370,17 +370,13 @@ theorem ComputesWithErrorInPowerExpTime.exists_amplifiedVerifier {β : Type} [De
     (herror a (f a) (by norm_num) (by norm_num) (herr a)).trans
       (mul_le_mul_of_nonneg_right (amplificationRate (target a)) (by positivity))⟩
 
-private theorem polyTime_atPower {β : Type} {encOut : β ↪ List Bool} {f : α → β}
-    (h : ComputableInPolyTime f enc encOut) : ComputableInPowerExpTime f enc encOut μ p := by
-  obtain ⟨e, he⟩ := ComputableInExpTime.of_computableInPolyTime (μ := μ) h
-  exact ⟨0, e, by simpa only [Nat.cast_zero, zero_mul] using he⟩
-
 private theorem powerTime_postcompose {β γ : Type} {encMid : β ↪ List Bool}
     {encOut : γ ↪ List Bool} {f : α → β} {g : β → γ}
     (hg : ComputableInPolyTime g encMid encOut)
     (hf : ComputableInPowerExpTime f enc encMid μ p) (hp : 0 ≤ p) :
     ComputableInPowerExpTime (g ∘ f) enc encOut μ p := by
-  have hg' : ComputableInPowerExpTime g encMid encOut (fun _ => 0) 0 := polyTime_atPower hg
+  have hg' : ComputableInPowerExpTime g encMid encOut (fun _ => 0) 0 :=
+    ComputableInPowerExpTime.of_computableInPolyTime hg
   simpa only [mul_zero, max_eq_left hp] using
     hg'.comp hf (b := 0) (K := 0) (fun _ => by simp) le_rfl
 
@@ -398,8 +394,10 @@ theorem ComputableInPowerExpTime.seedPrefix {β : Type} {encOut : β ↪ List Bo
     simpa only [one_mul] using hw.comp_polyTime (by polytime) (b := 1) (K := 0)
       (fun _ => by simp) zero_le_one hp
   have htrim := powerTime_postcompose (g := fun q : List Bool × ℕ => q.1.take q.2) (by polytime)
-    ((polyTime_atPower (f := Prod.snd) (by polytime)).prod hwidth) hp
-  have hpair := (polyTime_atPower (f := Prod.fst) (by polytime)).prod htrim
+    ((ComputableInPowerExpTime.of_computableInPolyTime (f := Prod.snd)
+      (by polytime)).prod hwidth) hp
+  have hpair := (ComputableInPowerExpTime.of_computableInPolyTime (f := Prod.fst)
+    (by polytime)).prod htrim
   simpa only [one_mul, max_self, Function.comp_def] using
     hV.comp hpair (b := 1) (K := 0) (fun _ => by simp) hp
 
@@ -563,9 +561,8 @@ theorem ComputesWithErrorInPowerExpTime.of_polyTime_reduction {β γ : Type} [De
     {K : ℕ} (hsize : ∀ a, (μB (r a) + 1 : ℝ) ≤ (K + 1 : ℝ) * (μ a + 1 : ℝ) ^ b)
     (hb : 0 ≤ b) (hp : 0 ≤ p) (hB : ComputesWithErrorInPowerExpTime f encB encOut ε μB p) :
     ComputesWithErrorInPowerExpTime (f ∘ r) enc encOut ε μ (b * p) := by
-  obtain ⟨e, he⟩ := ComputableInExpTime.of_computableInPolyTime (μ := fun _ => 0) hr
   rw [← max_eq_right (mul_nonneg hb hp)]
-  exact hB.of_reduction ⟨0, e, by simpa only [Nat.cast_zero, zero_mul] using he⟩ hsize hp
+  exact hB.of_reduction (ComputableInPowerExpTime.of_computableInPolyTime hr) hsize hp
 
 /-- A polynomial-time promise reduction with parameter blowup `O((μA + 1) ^ b)` transports
 power `p` to `b * p` with the same error profile. -/
@@ -576,9 +573,8 @@ theorem SolvesWithErrorInPowerExpTime.of_polyTime_promiseReduction
     {K : ℕ} (hsize : ∀ a, (μB (r a) + 1 : ℝ) ≤ (K + 1 : ℝ) * (μ a + 1 : ℝ) ^ b)
     (hb : 0 ≤ b) (hp : 0 ≤ p) (hB : SolvesWithErrorInPowerExpTime B encB E μB p) :
     SolvesWithErrorInPowerExpTime A enc E μ (b * p) := by
-  obtain ⟨e, he⟩ := ComputableInExpTime.of_computableInPolyTime (μ := fun _ => 0) hr
   rw [← max_eq_right (mul_nonneg hb hp)]
-  exact hB.of_promiseReduction ⟨0, e, by simpa only [Nat.cast_zero, zero_mul] using he⟩
+  exact hB.of_promiseReduction (ComputableInPowerExpTime.of_computableInPolyTime hr)
     hyes hno hsize hp
 
 /-- Along a polynomial-time promise reduction with linear parameter bound
