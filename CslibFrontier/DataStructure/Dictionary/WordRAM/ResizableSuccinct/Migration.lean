@@ -108,22 +108,29 @@ def addressSpaceEncodeWords {U : ℕ} : Dynamic.Op U → List ℕ
 def addressSpaceEncode (w : ℕ) {U : ℕ} (o : Dynamic.Op U) : WordRAM.AddressSpace :=
   WordRAM.AddressSpace.ofList w (addressSpaceEncodeWords o)
 
-/-- Two-word `.output` address space decoder for `Dynamic.Op U`. -/
+/-- Two-word `.output` address space decoder for `Dynamic.Op U`: decodes `(0, 0)` as `some none`
+and `(1, val)` as `some (some val)` on `.query`, decodes `(0, 0)` as `some ()` on `.insert` /
+`.delete`, and returns `none` on missing words, non-boolean tags `≥ 2`, nonzero payloads with
+tag `0`, or tag `1` on `.insert` / `.delete`. -/
 @[expose]
 def addressSpaceDecode {U : ℕ} : (o : Dynamic.Op U) → WordRAM.AddressSpace → Option o.Result
   | .query _, out =>
     match out.read? 0, out.read? 1 with
-    | some tag, some val => if tag = 0 then some none else some (some val)
+    | some 0, some 0 => some none
+    | some 1, some val => some (some val)
     | _, _ => none
-  | .insert _ _, _ => some ()
-  | .delete _, _ => some ()
+  | .insert _ _, out | .delete _, out =>
+    match out.read? 0, out.read? 1 with
+    | some 0, some 0 => some ()
+    | _, _ => none
 
-/-- Entry argument-agreement predicate on `Fin rResize` (`mTag`, `mArgU`, `mArgV`). -/
+/-- Entry argument-agreement predicate on `Fin rResize` (`mTag`, `mArgU`, `mArgV`, requiring
+`mArgV = 0` on `.query` / `.delete`). -/
 @[expose]
 noncomputable def resizableArgMatch {U : ℕ} : Dynamic.Op U → (Fin rResize → ℕ) → Prop
-  | .query u, regs => regs mTag = 0 ∧ regs mArgU = u.val
+  | .query u, regs => regs mTag = 0 ∧ regs mArgU = u.val ∧ regs mArgV = 0
   | .insert u v, regs => regs mTag = 1 ∧ regs mArgU = u.val ∧ regs mArgV = v
-  | .delete u, regs => regs mTag = 2 ∧ regs mArgU = u.val
+  | .delete u, regs => regs mTag = 2 ∧ regs mArgU = u.val ∧ regs mArgV = 0
 
 /-- `resizableArgMatch` reads only `mTag`, `mArgU` and `mArgV`. -/
 private theorem resizableArgMatch.congr {U : ℕ} {o : Dynamic.Op U} {regs regs' : Fin rResize → ℕ}
@@ -131,9 +138,58 @@ private theorem resizableArgMatch.congr {U : ℕ} {o : Dynamic.Op U} {regs regs'
     (hv : regs' mArgV = regs mArgV) : resizableArgMatch o regs' := by
   cases o <;> simp_all only [resizableArgMatch, and_self]
 
-private theorem argMatch_comp_epochEmb {U : ℕ} (o : Dynamic.Op U) (regs : Fin rResize → ℕ)
-    (h : resizableArgMatch o regs) : argMatch o (regs ∘ epochEmb) := by
-  cases o <;> simpa [argMatch, resizableArgMatch] using h
+private theorem argMatch_comp_epochEmb {U : ℕ} (base : ℕ) (o : Dynamic.Op U)
+    (regs : Fin rResize → ℕ) (hbase : regs mBase = base) (h : resizableArgMatch o regs) :
+    argMatch base o (regs ∘ epochEmb) := by
+  cases o <;> simpa [argMatch, resizableArgMatch, hbase] using h
+
+private example :
+    addressSpaceDecode (.query (⟨0, by decide⟩ : Fin 4))
+      (WordRAM.AddressSpace.ofList 16 [0, 0]) = some none := rfl
+private example :
+    addressSpaceDecode (.query (⟨0, by decide⟩ : Fin 4))
+      (WordRAM.AddressSpace.ofList 16 [1, 7]) = some (some 7) := rfl
+private example :
+    addressSpaceDecode (.query (⟨0, by decide⟩ : Fin 4))
+      (WordRAM.AddressSpace.ofList 16 [2, 7]) = none := rfl
+private example :
+    addressSpaceDecode (.query (⟨0, by decide⟩ : Fin 4))
+      (WordRAM.AddressSpace.ofList 16 [0, 7]) = none := rfl
+private example :
+    addressSpaceDecode (.query (⟨0, by decide⟩ : Fin 4))
+      (WordRAM.AddressSpace.ofList 16 [0]) = none := rfl
+private example :
+    addressSpaceDecode (.insert (⟨0, by decide⟩ : Fin 4) 3)
+      (WordRAM.AddressSpace.ofList 16 [0, 0]) = some () := rfl
+private example :
+    addressSpaceDecode (.insert (⟨0, by decide⟩ : Fin 4) 3)
+      (WordRAM.AddressSpace.ofList 16 [1, 0]) = none := rfl
+private example :
+    addressSpaceDecode (.insert (⟨0, by decide⟩ : Fin 4) 3)
+      (WordRAM.AddressSpace.ofList 16 [0, 7]) = none := rfl
+private example :
+    addressSpaceDecode (.insert (⟨0, by decide⟩ : Fin 4) 3)
+      (WordRAM.AddressSpace.ofList 16 []) = none := rfl
+private example :
+    addressSpaceDecode (.delete (⟨0, by decide⟩ : Fin 4))
+      (WordRAM.AddressSpace.ofList 16 [0, 0]) = some () := rfl
+private example :
+    addressSpaceDecode (.delete (⟨0, by decide⟩ : Fin 4))
+      (WordRAM.AddressSpace.ofList 16 [1, 0]) = none := rfl
+private example :
+    addressSpaceDecode (.delete (⟨0, by decide⟩ : Fin 4))
+      (WordRAM.AddressSpace.ofList 16 [0, 7]) = none := rfl
+private example :
+    addressSpaceDecode (.delete (⟨0, by decide⟩ : Fin 4))
+      (WordRAM.AddressSpace.ofList 16 []) = none := rfl
+private example :
+    ¬resizableArgMatch (.query (⟨0, by decide⟩ : Fin 4))
+      (fun r => if r.val = 4 then 9 else 0) := by
+  dsimp only [resizableArgMatch]; decide +kernel
+private example :
+    ¬resizableArgMatch (.delete (⟨0, by decide⟩ : Fin 4))
+      (fun r => if r.val = 2 then 2 else if r.val = 4 then 9 else 0) := by
+  dsimp only [resizableArgMatch]; decide +kernel
 
 /-- Output decoder on `Fin rResize`, delegating to `decode` along `epochEmb`. -/
 @[expose]
@@ -186,7 +242,7 @@ private theorem inEpochOpCode_rename_active_exec {U V w N n n_init base : ℕ}
               (Dictionary.dom s_abs) (opKey o) := by
   obtain ⟨y, steps, hex, hdec, hyb, hyf, hsplit_y, hy_base, hbelow, hcost⟩ :=
     inEpochOpCode_active_exec o (hx.comap epochEmb) hn hev hval hfr hsplit
-      (by simpa using hbase) (argMatch_comp_epochEmb o x.regs harg) hfit
+      (argMatch_comp_epochEmb base o x.regs hbase harg) hfit
   refine ⟨y.extend epochEmb x, steps, hex.rename_eq epochEmb_injective, ?_,
     hyb.extend hx.regs_fits, hyf, hsplit_y, ?_, hbelow, hcost⟩
   · dsimp only [resizableDecode]
@@ -230,14 +286,14 @@ noncomputable def resizableOpCode : SCode rResize :=
     (.branch (.eq mTag mZero)
       (.seq (.op (.const mOutTag 0)) (.op (.const mOutVal 0)))
       (.branch (.eq mTag mOne)
-        initFirstEpochCode
-        (.op (.copy mZero mZero))))
+        (.seq initFirstEpochCode (.seq (.op (.const mOutTag 0)) (.op (.const mOutVal 0))))
+        (.seq (.op (.const mOutTag 0)) (.op (.const mOutVal 0)))))
     (.branch (.eq mTag mZero)
       (inEpochOpCode.rename epochEmb)
       (.branch (.eq mTag mOne)
         resizableInsertActiveCode
         (.branch (.eq mCnt mOne)
-          deleteLastOneCode
+          (.seq deleteLastOneCode (.seq (.op (.const mOutTag 0)) (.op (.const mOutVal 0))))
           resizableDeleteGeTwoCode)))
 
 /-- `resizableOpCode` does not inspect the ambient word width `w` (`¬resizableOpCode.ReadsWidth`).
@@ -1234,6 +1290,52 @@ private theorem StepCert.inEpoch {U V w base overhead : ℕ}
     unfold inEpochPotential; rw [hmem]
   wram_omega
 
+private noncomputable def clearOut (z : SData rResize) : SData rResize :=
+  (z.set mOutTag 0).set mOutVal 0
+
+private theorem clearOut_singleExec {w L : ℕ} {z : SData rResize} (hL : z.frontier ≤ L) :
+    SingleExec w L (.seq (.op (.const mOutTag 0)) (.op (.const mOutVal 0))) z 2
+      (· = clearOut z) :=
+  (SingleExec.const hL (fits_zero w)).seq_eq (SingleExec.const hL (fits_zero w))
+
+private theorem seq_clearOut_dist {α : Type*} {w L : ℕ} {c : SCode rResize}
+    {x : SData rResize} {T : ℝ≥0∞} {μ : PMF α} {f : α → SData rResize}
+    (hex : CodeExecDist w c x (fun _ => L) T (μ.map f)) :
+    CodeExecDist w (.seq c (.seq (.op (.const mOutTag 0)) (.op (.const mOutVal 0))))
+      x (fun _ => L) (T + 2) (μ.map (clearOut ∘ f)) := by
+  refine (hex.seq (μ₂ := fun z => PMF.pure (clearOut z)) (T₂ := fun _ => (2 : ℕ)) fun z hz =>
+    CodeExecDist.of_codeExecPeak (clearOut_singleExec (hex.post_frontier_le z hz ()))).congr_dist
+    (by rw [PMF.bind_map]; rfl) (le_of_eq (by rw [Cslib.Probability.PMF.tsum_mul_const]; norm_cast))
+
+private theorem clearOut_bounded {w : ℕ} {z : SData rResize} (h : SingleBounded w z) :
+    SingleBounded w (clearOut z) :=
+  (h.set (fits_zero w)).set (fits_zero w)
+
+private theorem clearOut_seq_exec {w L T : ℕ} {c : SCode rResize} {x z : SData rResize}
+    (h : SingleExec w L c x T (· = z)) (hz : z.frontier ≤ L) :
+    SingleExec w L (.seq c (.seq (.op (.const mOutTag 0)) (.op (.const mOutVal 0))))
+      x (T + 2) (· = clearOut z) :=
+  h.seq_eq (clearOut_singleExec hz)
+
+private theorem clearOut_compactedRep_empty {U V w base : ℕ} {z : SData rResize}
+    (hz : SingleBounded w z) (hfr : z.frontier = base + 8)
+    (hhdr : RootHeaderValid U V w 0 0 0 base z.mem) :
+    CompactedRep U V w 0 0 0 base (Dictionary.empty U) (clearOut z) :=
+  compactedRep_empty (clearOut_bounded hz) hfr hhdr
+
+private theorem clearOut_regs_base {z : SData rResize} {base : ℕ} (hb : z.regs mBase = base) :
+    (clearOut z).regs mBase = base := by
+  simp [clearOut, AddressSpace.Data.set_regs, mReg_inj, hb]
+
+private theorem clearOut_decode_unit {U : ℕ} (z : SData rResize) :
+    (∀ (u : Fin U) (v : ℕ), resizableDecode (.insert u v) (clearOut z).regs = some ()) ∧
+    (∀ (u : Fin U), resizableDecode (.delete u) (clearOut z).regs = some ()) :=
+  ⟨fun _ _ => by simp [clearOut, resizableDecode, decode, AddressSpace.Data.set_regs, mReg_inj],
+   fun _ => by simp [clearOut, resizableDecode, decode, AddressSpace.Data.set_regs, mReg_inj]⟩
+
+private theorem inEpochPotential_clearOut (U w N base : ℕ) (z : SData rResize) :
+    inEpochPotential U w N base (clearOut z) = inEpochPotential U w N base z := rfl
+
 /-- **Pointwise Distributional Step Certificate (`resizableOpCode_step_pointwise`):**
 From any state `(ls, x)` satisfying `EpochRep U V w base st ls x` and `resizableArgMatch o x.regs`,
 `resizableOpCode` executes under `CodeExecDist` within `base + stepExactPeakWords`,
@@ -1326,14 +1428,12 @@ theorem resizableOpCode_step_pointwise {U V w base : ℕ}
       simpa only [hN0, hn0, hinit0] using hhdr
     refine .dispatchOp ha₂.arg hx₂_z hx₂_o ?_ ?_ ?_
     · rintro u rfl
-      refine .const ha₂ hL_x (fits_zero w) fun ha₃ =>
-        .of_empty ⟨ls, _, none⟩ (SingleExec.const hL_x (fits_zero w))
-          hs_emp hN0 hinit0
-          (hrep.cap_eq.trans hN0) (compactedRep_empty (ha₃.bounded.set (fits_zero w)) hfr8 hhdr0)
-          (ha₃.set (fits_zero w)).base_eq (by change none = st.dict u; rw [hs_emp]; rfl)
-          (by simp only [resizableDecode, decode, Function.comp_apply, AddressSpace.Data.set_regs,
-                Function.update_apply, epochEmb_rOutTag, mReg_inj, Fin.reduceEq, ↓reduceIte])
-          (fun _ _ => rfl) (by wram_omega)
+      exact .of_empty ⟨ls, clearOut x₂, none⟩ (clearOut_singleExec hL_x)
+        hs_emp hN0 hinit0 (hrep.cap_eq.trans hN0)
+        (clearOut_compactedRep_empty ha₂.bounded hfr8 hhdr0) (clearOut_regs_base ha₂.base_eq)
+        (by change none = st.dict u; rw [hs_emp]; rfl)
+        (by simp [clearOut, resizableDecode, decode, AddressSpace.Data.set_regs, mReg_inj])
+        (fun _ _ => rfl) (by wram_omega)
     · rintro u v rfl
       have hle_ins : base + compactedEpochWords U V w (targetCap U 1) 1 ≤ L_peak := by
         simp only [L_peak, stepExactPeakWords, ← hn_def, hn0, ↓reduceIte, le_rfl]
@@ -1349,32 +1449,30 @@ theorem resizableOpCode_step_pointwise {U V w base : ℕ}
         card_dom_insert_of_card_zero hn0 u v
       refine .of_uniform hst'_cap
         (by rw [hst'_cap, hN0, targetCap_eq_min]; have := hhdr.pos_U; omega)
-        (by
-          rw [hn'1]
-          exact epochValid_targetCap hhdr.pos_U)
-        (hex_init.mono_peak fun () => hle_ins)
+        (hn'1.symm ▸ epochValid_targetCap hhdr.pos_U)
+        (seq_clearOut_dist (hex_init.mono_peak fun () => hle_ins))
         (fun θ' => by
           obtain ⟨hzb, hzf, hsp, hzb_reg, hbel⟩ := hinit_all θ'
-          exact ⟨hzb, hn'1.symm ▸ hzf,
+          exact ⟨clearOut_bounded hzb, hn'1.symm ▸ hzf,
             by rw [hst'_init, hn'1]
                dsimp only [EpochState.step, Dynamic.spec, StateTransitionSpec.stepFn, Dynamic.step]
-               rw [hs_emp]; exact hsp, hzb_reg, rfl, hbel⟩) ?_
+               rw [hs_emp]; exact hsp,
+            clearOut_regs_base hzb_reg, (clearOut_decode_unit (zOf θ')).1 u v, hbel⟩) ?_
       rw [hn'1, hst'_init, Nat.dist_self, Nat.mul_zero, Nat.cast_zero, add_zero, hN0, ← hn_def, hn0,
         hinit0, resizablePotential_zero, Nat.cast_zero, zero_add (resizableBaseCharge : ℝ≥0∞)]
-      have hk : ((0 + 3 + 1 + 1 + 1 + 3 : ℕ) : ℝ≥0∞) ≤ 10 := by norm_num
+      simp_rw [Function.comp_apply, inEpochPotential_clearOut]
+      have hk : ((0 + 3 + 1 + 1 + 1 + 3 : ℕ) : ℝ≥0∞) + 2 ≤ 12 := by norm_num
       exact le_of_eq_of_le (by ring) ((add_le_add hcost_init hk).trans
-        (by exact_mod_cast (by wram_omega : initFirstCharge + 10 ≤ resizableBaseCharge)))
+        (by exact_mod_cast (by wram_omega : initFirstCharge + 12 ≤ resizableBaseCharge)))
     · rintro u rfl
-      exact .of_empty ⟨ls, _, ()⟩
-        (SingleExec.copy (d := mZero) (s := mZero) hL_x)
+      exact .of_empty ⟨ls, clearOut x₂, ()⟩ (clearOut_singleExec hL_x)
         (by dsimp only [EpochState.step, Dynamic.spec, StateTransitionSpec.stepFn, Dynamic.step]
             rw [hs_emp]; exact Function.update_eq_self_iff.mpr rfl)
         (by simp only [EpochState.step, nextEpochCap, ← hn_def, hn0, ↓reduceIte])
         (by simp only [EpochState.step, nextEpochInit, ← hn_def, hn0, ↓reduceIte])
-        (hrep.cap_eq.trans hN0)
-        (compactedRep_empty (ha₂.bounded.set (ha₂.bounded.regs_fits mZero)) hfr8 hhdr0)
-        (ha₂.set (ha₂.bounded.regs_fits mZero)).base_eq
-        rfl rfl (fun _ _ => rfl) (by wram_omega)
+        (hrep.cap_eq.trans hN0) (clearOut_compactedRep_empty ha₂.bounded hfr8 hhdr0)
+        (clearOut_regs_base ha₂.base_eq) rfl ((clearOut_decode_unit x₂).2 u)
+        (fun _ _ => rfl) (by wram_omega)
   · have hn_pos : 1 ≤ n := Nat.pos_of_ne_zero hn0
     refine .branch_neg
         (mt holds_eq_iff.mp (by rw [hx₂_cnt, hx₂_z]; exact hn0)) <|
@@ -1413,9 +1511,9 @@ theorem resizableOpCode_step_pointwise {U V w base : ℕ}
         obtain ⟨z, steps_d1, hex_d1, hzb, hz_base, hbel_z, hd1_cases⟩ :=
           deleteLastOneCode_exec u ha₂.bounded (hn1 ▸ hanc.1)
             (by change x.frontier = _; rw [hfr, hn1])
-            (by rw [← hn1]; exact hrep.active_split hn_pos) ha₂.base_eq ha₂.arg.2
+            (by rw [← hn1]; exact hrep.active_split hn_pos) ha₂.base_eq ha₂.arg.2.1
         replace hex_d1 := hpeak_d1.symm ▸ hex_d1
-        have hle_b_nat : 12 + steps_d1 ≤ resizableBaseCharge := by
+        have hle_b_nat : 12 + (steps_d1 + 2) ≤ resizableBaseCharge := by
           have : steps_d1 ≤ deleteLastOneCharge := by
             split_ifs at hd1_cases <;> [exact hd1_cases.2.2; exact hd1_cases.2.2.2.2]
           wram_omega
@@ -1424,9 +1522,12 @@ theorem resizableOpCode_step_pointwise {U V w base : ℕ}
           have hst0 : (st.step V (.delete u)).cap = 0 ∧ (st.step V (.delete u)).initCount = 0 := by
             simp only [EpochState.step, nextEpochCap, nextEpochInit, ← hn_def, hn1, hsome,
               ↓reduceIte, ite_self, and_self]
-          exact .of_empty ⟨LatentSeed.empty U, z, ()⟩
-            hex_d1 hd1_cases.1 hst0.1 hst0.2
-            rfl hd1_cases.2.1 hz_base rfl rfl hbel_z hle_b_nat
+          exact .of_empty ⟨LatentSeed.empty U, clearOut z, ()⟩
+            (clearOut_seq_exec hex_d1 (hpeak_d1.symm ▸ hfr.symm ▸
+              hd1_cases.2.1.frontier_eq.symm ▸ Nat.add_le_add_left h8 base))
+            hd1_cases.1 hst0.1 hst0.2 rfl (clearOut_compactedRep_empty hzb
+              hd1_cases.2.1.frontier_eq hd1_cases.2.1.root_hdr)
+            (clearOut_regs_base hz_base) rfl ((clearOut_decode_unit z).2 u) hbel_z hle_b_nat
         · rw [ite_eq_right hsome] at hd1_cases
           obtain ⟨hs_same, hzf_same, hsplit_z, hpot_eq, _⟩ := hd1_cases
           have hst'_eq : st.step V (.delete u) = st := by
@@ -1435,12 +1536,13 @@ theorem resizableOpCode_step_pointwise {U V w base : ℕ}
               ite_eq_right hn0, ite_eq_left hn1, ite_eq_right hsome]
             exact congrArg (EpochState.mk · _ _) hs_same
           let h1 : 1 = (Dictionary.dom st.dict).card := (hn_def.symm.trans hn1).symm
-          refine .of_pure ⟨ls, z, ()⟩ hex_d1
-            (hst'_eq.symm ▸ ⟨hrep.cap_eq,
-              h1 ▸ compactedRep_of_split hzb hzf_same (hn1 ▸ hanc.1) hsplit_z,
-              hz_base, fun _ => h1 ▸ hsplit_z⟩) rfl rfl hbel_z
-            (fun _ => ⟨congrArg EpochState.cap hst'_eq, hn_pos, rfl⟩) ?_
-          rw [hst'_eq]
+          refine .of_pure ⟨ls, clearOut z, ()⟩
+            (clearOut_seq_exec hex_d1 (by rw [hzf_same, hpeak_d1, hfr, hn1]))
+            (hst'_eq.symm ▸ ⟨hrep.cap_eq, h1 ▸ compactedRep_of_split (clearOut_bounded hzb)
+              hzf_same (hn1 ▸ hanc.1) hsplit_z, clearOut_regs_base hz_base, fun _ => h1 ▸ hsplit_z⟩)
+            rfl ((clearOut_decode_unit z).2 u) hbel_z (fun _ => ⟨congrArg _ hst'_eq, hn_pos, rfl⟩)
+            ?_
+          rw [hst'_eq, resizablePotential, inEpochPotential_clearOut]
           change inEpochPotential U w st.cap base z = inEpochPotential U w st.cap base x at hpot_eq
           wram_omega
       · refine .branch_neg
@@ -1511,10 +1613,10 @@ private noncomputable def outStoreOf (w : ℕ) (inp : WordRAM.AddressSpace) (y :
 private theorem addressSpaceDecode_outBankOf {U : ℕ} (w : ℕ) (o : Dynamic.Op U)
     (y : SData rResize) :
     addressSpaceDecode o (outBankOf w y) = resizableDecode o y.regs := by
-  cases o with
-  | query u =>
-    simp [addressSpaceDecode, outBankOf, WordRAM.AddressSpace.read?, resizableDecode, decode]
-  | insert | delete => rfl
+  cases o <;>
+    rcases h0 : y.regs mOutTag with _ | _ | _ <;> rcases h1 : y.regs mOutVal with _ | _ <;>
+    simp [addressSpaceDecode, outBankOf, WordRAM.AddressSpace.read?, resizableDecode, decode,
+      h0, h1]
 
 private theorem peakSeq {w n₁ n₂ : ℕ}
     {c₁ c₂ : AddressSpace.Code (ThreeAddressSpaceSig (.readWrite .full)) .exact rResize}

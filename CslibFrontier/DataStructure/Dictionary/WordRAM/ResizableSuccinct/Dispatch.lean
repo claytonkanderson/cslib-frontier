@@ -631,37 +631,94 @@ theorem factor_wItemWords_le : wItemWords.factor ≤ inEpochFactor :=
 private theorem factor_cOp_le : cOp ≤ inEpochFactor :=
   le_max_of_le_right (le_max_right _ _)
 
-/-- Standalone register encoding for `Dynamic.Op U` on `Fin rEpoch`. -/
+/-- Standalone register encoding for `Dynamic.Op U` on `Fin rEpoch` at epoch base `base`:
+sets `rBase = base`, `rTag ∈ {0, 1, 2}`, `rArgU = u.val`, and `rArgV = v` on `.insert`
+(`0` on `.query` / `.delete`). -/
 @[expose]
-noncomputable def encode {U : ℕ} : Dynamic.Op U → Fin rEpoch → ℕ
-  | .query u, r => if r = rTag then 0 else if r = rArgU then u.val else 0
+noncomputable def encode {U : ℕ} (base : ℕ) : Dynamic.Op U → Fin rEpoch → ℕ
+  | .query u, r =>
+    if r = rBase then base else if r = rTag then 0 else if r = rArgU then u.val else 0
   | .insert u v, r =>
-    if r = rTag then 1 else if r = rArgU then u.val else if r = rArgV then v else 0
-  | .delete u, r => if r = rTag then 2 else if r = rArgU then u.val else 0
+    if r = rBase then base else if r = rTag then 1 else if r = rArgU then u.val
+    else if r = rArgV then v else 0
+  | .delete u, r =>
+    if r = rBase then base else if r = rTag then 2 else if r = rArgU then u.val else 0
 
-/-- Partial argument-matching predicate for callers of `inEpochOpCode`. -/
+/-- Argument-matching predicate for callers of `inEpochOpCode` at epoch base `base`: pins
+`rBase = base`, `rTag`, `rArgU`, and `rArgV` (`v` on `.insert`, `0` on `.query` / `.delete`). -/
 @[expose]
-noncomputable def argMatch {U : ℕ} : Dynamic.Op U → (Fin rEpoch → ℕ) → Prop
-  | .query u, regs => regs rTag = 0 ∧ regs rArgU = u.val
-  | .insert u v, regs => regs rTag = 1 ∧ regs rArgU = u.val ∧ regs rArgV = v
-  | .delete u, regs => regs rTag = 2 ∧ regs rArgU = u.val
+noncomputable def argMatch {U : ℕ} (base : ℕ) : Dynamic.Op U → (Fin rEpoch → ℕ) → Prop
+  | .query u, regs => regs rBase = base ∧ regs rTag = 0 ∧ regs rArgU = u.val ∧ regs rArgV = 0
+  | .insert u v, regs => regs rBase = base ∧ regs rTag = 1 ∧ regs rArgU = u.val ∧ regs rArgV = v
+  | .delete u, regs => regs rBase = base ∧ regs rTag = 2 ∧ regs rArgU = u.val ∧ regs rArgV = 0
 
-/-- Output decoder reading `Option ℕ` from `(rOutTag, rOutVal)` for `.query` and `()` for
-`.insert` / `.delete`. -/
+/-- Output decoder reading `Option ℕ` from `(rOutTag, rOutVal)` for `.query` (`(0, 0)` for `none`,
+`(1, val)` for `some val`, rejecting non-boolean tags `≥ 2` and malformed `(0, nonZero)`) and `()`
+from `(0, 0)` for `.insert` / `.delete` (rejecting any non-`(0, 0)` output bank). -/
 @[expose]
 noncomputable def decode {U : ℕ} : (o : Dynamic.Op U) → (Fin rEpoch → ℕ) → Option o.Result
-  | .query _, regs => if regs rOutTag = 0 then some none else some (some (regs rOutVal))
-  | .insert _ _, _ => some ()
-  | .delete _, _ => some ()
+  | .query _, regs =>
+    match regs rOutTag, regs rOutVal with
+    | 0, 0 => some none
+    | 1, val => some (some val)
+    | _, _ => none
+  | .insert _ _, regs | .delete _, regs =>
+    match regs rOutTag, regs rOutVal with
+    | 0, 0 => some ()
+    | _, _ => none
 
-theorem argMatch_encode {U : ℕ} (o : Dynamic.Op U) : argMatch o (encode o) := by
-  cases o with
-  | query _ | delete _ =>
-    exact ⟨ite_eq_left rfl, (ite_eq_right (eReg_ne (by decide))).trans (ite_eq_left rfl)⟩
-  | insert _ _ =>
-    exact ⟨ite_eq_left rfl, (ite_eq_right (eReg_ne (by decide))).trans (ite_eq_left rfl),
-      (ite_eq_right (eReg_ne (by decide))).trans
-        ((ite_eq_right (eReg_ne (by decide))).trans (ite_eq_left rfl))⟩
+/-- `encode base o` satisfies `argMatch base o` for every epoch base `base` and operation `o`. -/
+theorem argMatch_encode {U : ℕ} (base : ℕ) (o : Dynamic.Op U) :
+    argMatch base o (encode base o) := by
+  cases o <;> simp [argMatch, encode]
+
+private example : encode 16 (.query (⟨1, by decide⟩ : Fin 4)) rBase = 16 := rfl
+private example : encode 16 (.insert (⟨1, by decide⟩ : Fin 4) 7) rBase = 16 := rfl
+private example : encode 16 (.delete (⟨1, by decide⟩ : Fin 4)) rBase = 16 := rfl
+private example :
+    ¬argMatch 16 (.query (⟨0, by decide⟩ : Fin 4))
+      (encode 0 (.query (⟨0, by decide⟩ : Fin 4))) := by
+  dsimp only [argMatch, encode]; decide +kernel
+private example :
+    ¬argMatch 16 (.insert (⟨0, by decide⟩ : Fin 4) 3)
+      (encode 0 (.insert (⟨0, by decide⟩ : Fin 4) 3)) := by
+  dsimp only [argMatch, encode]; decide +kernel
+private example :
+    ¬argMatch 16 (.delete (⟨0, by decide⟩ : Fin 4))
+      (encode 0 (.delete (⟨0, by decide⟩ : Fin 4))) := by
+  dsimp only [argMatch, encode]; decide +kernel
+private example :
+    ¬argMatch 16 (.query (⟨0, by decide⟩ : Fin 4))
+      (fun r => if r.val = 0 then 16 else if r.val = 4 then 9 else 0) := by
+  dsimp only [argMatch]; decide +kernel
+private example :
+    ¬argMatch 16 (.delete (⟨0, by decide⟩ : Fin 4))
+      (fun r => if r.val = 0 then 16 else if r.val = 2 then 2 else if r.val = 4 then 9 else 0) := by
+  dsimp only [argMatch]; decide +kernel
+private example : decode (.query (⟨0, by decide⟩ : Fin 4)) (fun _ => 0) = some none := rfl
+private example :
+    decode (.query (⟨0, by decide⟩ : Fin 4))
+      (fun r => if r.val = 5 then 1 else if r.val = 6 then 7 else 0) = some (some 7) := rfl
+private example :
+    decode (.query (⟨0, by decide⟩ : Fin 4))
+      (fun r => if r.val = 5 then 2 else if r.val = 6 then 7 else 0) = none := rfl
+private example :
+    decode (.query (⟨0, by decide⟩ : Fin 4))
+      (fun r => if r.val = 6 then 7 else 0) = none := rfl
+private example : decode (.insert (⟨0, by decide⟩ : Fin 4) 3) (fun _ => 0) = some () := rfl
+private example :
+    decode (.insert (⟨0, by decide⟩ : Fin 4) 3)
+      (fun r => if r.val = 5 then 1 else 0) = none := rfl
+private example :
+    decode (.insert (⟨0, by decide⟩ : Fin 4) 3)
+      (fun r => if r.val = 6 then 7 else 0) = none := rfl
+private example : decode (.delete (⟨0, by decide⟩ : Fin 4)) (fun _ => 0) = some () := rfl
+private example :
+    decode (.delete (⟨0, by decide⟩ : Fin 4))
+      (fun r => if r.val = 5 then 1 else 0) = none := rfl
+private example :
+    decode (.delete (⟨0, by decide⟩ : Fin 4))
+      (fun r => if r.val = 6 then 7 else 0) = none := rfl
 
 private theorem decode_query_optionWords {U : ℕ} (u : Fin U) (res : Option ℕ)
     (regs : Fin rEpoch → ℕ)
@@ -671,6 +728,21 @@ private theorem decode_query_optionWords {U : ℕ} (u : Fin U) (res : Option ℕ
   dsimp only [decode]
   rw [h0, h1]
   cases res <;> rfl
+
+private theorem decode_none_unit {U : ℕ} {regs : Fin rEpoch → ℕ}
+    (h0 : regs rOutTag = WordEncoding.encode (none : Option ℕ) 0)
+    (h1 : regs rOutVal = WordEncoding.encode (none : Option ℕ) 1) :
+    (∀ (u : Fin U) (v : ℕ), decode (.insert u v) regs = some ()) ∧
+    (∀ (u : Fin U), decode (.delete u) regs = some ()) := by
+  constructor
+  · intro _ _
+    dsimp only [decode]
+    rw [h0, h1]
+    rfl
+  · intro _
+    dsimp only [decode]
+    rw [h0, h1]
+    rfl
 
 /-- Scaled slab/tail hysteresis potential `(98 * inEpochFactor) * slotPotential` for in-epoch
 operations on a single resizable address space. -/
@@ -778,7 +850,7 @@ private def ActiveStorePost {U : ℕ} (V w N n_init base L B : ℕ)
   let n' := (Dictionary.dom s_abs').card
   ∃ (s' : SStore) (C : ℕ) (res : Option ℕ),
     StepOk w p s L C res s' ∧
-    (∀ u, o = .query u → res = s_abs u) ∧
+    (res = match o with | .query u => s_abs u | .insert _ _ | .delete _ => none) ∧
     (s' ()).frontier = base + compactedEpochWords U V w N n' ∧
     CompactedSplitRep base (base + offCompItems U w N) U V w N n' n_init θ s_abs' (sMem s') ∧
     (∀ addr < base, (s' ()).mem addr = (s ()).mem addr) ∧
@@ -1006,7 +1078,7 @@ private theorem inEpochInsertBody_spec {U V w N n n_init base L : ℕ}
     refine ⟨⟨hok_sr, hfit1, hok_wv⟩, sw, _, none,
       hst_sr.bind (StepOk.ite_pos hhit
         (hst_wv.bind (StepOk.pure hst_wv.ok (hfr_w.le.trans hL) none))),
-      (fun _ h => by cases h), hn'_eq.symm ▸ (hfr_w.trans hfr),
+      rfl, hn'_eq.symm ▸ (hfr_w.trans hfr),
       ⟨hn'_eq.symm ▸ hhdr_w, hpar_w, hhash_w, rfl, hvals', s_fix', hinv',
         (congrArg (totalSlots N) hgm_wv).trans (htot.trans hn'_eq.symm), hcpl_w⟩, hbelow_w, ?_⟩
     dsimp only [sPot, sProbe, sMem] at hgm_wv ⊢
@@ -1026,7 +1098,7 @@ private theorem inEpochInsertBody_spec {U V w N n n_init base L : ℕ}
         (hpeak_eq ▸ hfit_peak) hsplit hinv htot hcpl hfr hval_op.2 hvals' hn'_eq hhit
     rw [ite_eq_right hhit]
     exact ⟨⟨hok_sr, hfit1, hsafe_m⟩, s', _, none, hst_sr.bind (StepOk.ite_neg hhit hstep_m),
-      (fun _ h => by cases h), hn'_eq.symm ▸ hfr_m, hn'_eq.symm ▸ hsplit_m, hbelow_m, by
+      rfl, hn'_eq.symm ▸ hfr_m, hn'_eq.symm ▸ hsplit_m, hbelow_m, by
         dsimp only [sProbe]
         omega⟩
 
@@ -1175,7 +1247,7 @@ private theorem inEpochDeleteBody_spec {U V w N n n_init base L : ℕ}
     rw [ite_eq_left hhit]
     refine ⟨⟨hok_p, hok_h2, hok_f, hfit1, hsafe_h⟩, s', _, none,
       hstep_p.bind (hstep_h2.bind (hstep_f.bind (StepOk.ite_pos hhit hstep_h))),
-      (fun _ h => by cases h), hn'_eq.symm ▸ hfr_h, hn'_eq.symm ▸ hsplit_h,
+      rfl, hn'_eq.symm ▸ hfr_h, hn'_eq.symm ▸ hsplit_h,
       fun a ha => (hbelow_h a ha).trans (hbelow0 a ha), ?_⟩
     dsimp only [sPot, sProbe, sMem] at hcost_del ⊢
     rw [hgm_h]
@@ -1187,7 +1259,7 @@ private theorem inEpochDeleteBody_spec {U V w N n n_init base L : ℕ}
     refine ⟨⟨hok_p, hok_h2, hok_f, hfit1, trivial⟩, s_fin, _, none,
       hstep_p.bind (hstep_h2.bind (hstep_f.bind (StepOk.ite_neg hhit
         (StepOk.pure hstep_f.ok hL_f none)))),
-      (fun _ h => by cases h), hn'_eq.symm ▸ hff_f,
+      rfl, hn'_eq.symm ▸ hff_f,
       ⟨hn'_eq.symm ▸ hhdr_f, hpar_f, hhash_f, rfl, hvals', s_fix', hinv', htot_f, hcpl_f⟩,
       hbelow0, ?_⟩
     dsimp only [sPot, sProbe, sMem] at hcost_del ⊢
@@ -1203,7 +1275,7 @@ private theorem inEpochBranch_spec {U V w N n n_init base : ℕ}
     (hfit : Fits w (base + inEpochPeakWords V w N n s_abs o))
     (hsplit : CompactedSplitRep base (base + offCompItems U w N) U V w N n n_init θ s_abs
       (sMem s))
-    (harg : argMatch o regs) :
+    (harg : argMatch base o regs) :
     let hp := mkHashParams w (epochQBits U N) (epochHashB N) (totalMicroBits N) 3
     let d_kh : KeyHashArg := ((mkCompParams U V w N, (base, base + offCompItems U w N)),
       ((opKey o).val, hValOfSeed U N θ (keyQuotient (bucketBits N) (opKey o).val)))
@@ -1222,7 +1294,7 @@ private theorem inEpochBranch_spec {U V w N n n_init base : ℕ}
   obtain ⟨henv, hfit_off, hfit1⟩ := compEpochEnv_of_store hs hn hev hfr hsplit
   cases o with
   | query u =>
-    obtain ⟨htag, _⟩ := harg
+    obtain ⟨_, htag, _, _⟩ := harg
     dsimp only [opKey]
     rw [htag, ite_eq_left rfl, ite_eq_left rfl]
     obtain ⟨s_fix, hinv, htot, hcpl⟩ := hsplit.coupled
@@ -1230,14 +1302,12 @@ private theorem inEpochBranch_spec {U V w N n n_init base : ℕ}
       compQueryWithHashGenProg_dict_spec henv hfit_off hinv hcpl htot.le u
     obtain ⟨hok_q, hstep_q⟩ := StepOk.onPort_ro hs hL hpre_q
       (validProg_compQueryWithHashGen hpre_q ⟨hs.wf, Nat.zero_le _⟩) hst_q hres_q hcost_q
-    refine ⟨hok_q, s, _, s_abs u, hstep_q, fun _ heq => by
-        cases heq
-        rfl,
+    refine ⟨hok_q, s, _, s_abs u, hstep_q, rfl,
       hsplit.card_eq.symm ▸ hfr, hsplit.card_eq.symm ▸ hsplit, fun _ _ => rfl, by
         dsimp only [sProbe, opKey]
         omega⟩
   | insert u v =>
-    obtain ⟨htag, _, hv⟩ := harg
+    obtain ⟨_, htag, _, hv⟩ := harg
     dsimp only [opKey]
     rw [htag, hv, ite_eq_right (show (1 : ℕ) ≠ 0 by decide), ite_eq_left rfl,
       ite_eq_right (show (1 : ℕ) ≠ 0 by decide), ite_eq_left rfl]
@@ -1245,7 +1315,7 @@ private theorem inEpochBranch_spec {U V w N n n_init base : ℕ}
       inEpochInsertBody_spec u v hs hn hev hval hfr hL le_rfl hfit hsplit
     exact ⟨⟨hfit1, hsafe⟩, hpost⟩
   | delete u =>
-    obtain ⟨htag, _⟩ := harg
+    obtain ⟨_, htag, _, _⟩ := harg
     dsimp only [opKey]
     rw [htag, ite_eq_right (show (2 : ℕ) ≠ 0 by decide),
       ite_eq_right (show (2 : ℕ) ≠ 1 by decide), ite_eq_right (show (2 : ℕ) ≠ 0 by decide),
@@ -1331,7 +1401,7 @@ private theorem inEpochOp_active_spec {U V w N n n_init base : ℕ}
     (hfr : (s ()).frontier = base + compactedEpochWords U V w N n)
     (hsplit : CompactedSplitRep base (base + offCompItems U w N) U V w N n n_init θ s_abs
       (sMem s))
-    (harg : argMatch o regs)
+    (harg : argMatch base o regs)
     (hfit : Fits w (base + inEpochPeakWords V w N n s_abs o)) :
     InEpochOpSafe w ((base, regs rTag), (regs rArgU, regs rArgV)) s ∧
       ActiveStorePost V w N n_init base (base + inEpochPeakWords V w N n s_abs o) 90799 θ s_abs o
@@ -1346,11 +1416,7 @@ private theorem inEpochOp_active_spec {U V w N n n_init base : ℕ}
     Nat.le_trans (Nat.add_le_add_left (le_offCompItems_225 U w N) base)
       (Nat.le_trans (Nat.le_add_right _ _) (Nat.le_of_eq hfr_pos.symm))
   have hu_eq : regs rArgU = (opKey o).val := by
-    cases o with
-    | query _ | delete _ => exact harg.2
-    | insert _ _ =>
-      obtain ⟨_, hu, _⟩ := harg
-      exact hu
+    cases o <;> exact harg.2.2.1
   have hcp_fit := fits_mkCompParams (U := U) (V := V) (w := w) (N := N)
     henv.pos_w henv.le_U henv.lt_pow_U henv.le_pow_V hfit_off
   have hpre_eq : CompExtractQuotPre w (mkCompParams U V w N, (opKey o).val) (sMem s) :=
@@ -1395,7 +1461,7 @@ theorem inEpochOpCode_active_exec {U V w N n n_init base : ℕ}
     (hfr : x.frontier = base + compactedEpochWords U V w N n)
     (hsplit : CompactedSplitRep base (base + offCompItems U w N) U V w N n n_init θ s_abs
       ⟨x.mem, x.frontier⟩)
-    (hbase : x.regs rBase = base) (harg : argMatch o x.regs)
+    (harg : argMatch base o x.regs)
     (hfit : Fits w (base + inEpochPeakWords V w N n s_abs o)) :
     let s_abs' := ((Dynamic.spec U V U).stepFn s_abs o).1
     let n' := (Dictionary.dom s_abs').card
@@ -1413,6 +1479,7 @@ theorem inEpochOpCode_active_exec {U V w N n n_init base : ℕ}
           (12 * inEpochFactor) *
             probeExcess N (qStage1 U N θ.top) (polyStage2 U N) θ.bot
               (Dictionary.dom s_abs) (opKey o) := by
+  have hbase : x.regs rBase = base := by cases o <;> exact harg.1
   have hs : StoreOk w x.addressSpaces := ⟨hx.bdd.2 (), hx.width_eq, hx.frontier_fits⟩
   obtain ⟨hsafe, s', C, res, hstep, hres_q, hfr', hsplit', hbelow, hcost⟩ :=
     inEpochOp_active_spec o hs hn hev hval hfr hsplit harg hfit
@@ -1420,11 +1487,11 @@ theorem inEpochOpCode_active_exec {U V w N n n_init base : ℕ}
     inEpochOpCode_of_step hx hbase hsafe hstep
   subst s'
   have hdec : decode o y.regs = some ((Dynamic.spec U V U).stepFn s_abs o).2 := by
+    rw [hres_q] at ho0 ho1
     cases o with
-    | query u =>
-      rw [hres_q u rfl] at ho0 ho1
-      exact decode_query_optionWords u (s_abs u) y.regs ho0 ho1
-    | insert _ _ | delete _ => rfl
+    | query u => exact decode_query_optionWords u (s_abs u) y.regs ho0 ho1
+    | insert u v => exact (decode_none_unit ho0 ho1).1 u v
+    | delete u => exact (decode_none_unit ho0 ho1).2 u
   have hmul := Nat.mul_le_mul_left inEpochFactor hcost
   refine ⟨y, _, hex, hdec, hyb, hfr', hsplit', hy_base, hbelow, ?_⟩
   unfold inEpochPotential inEpochBaseCharge
@@ -1441,7 +1508,7 @@ theorem inEpochOpCode_exec {U V w N n n_init base : ℕ}
     {s_abs : Dictionary.State U} (o : Dynamic.Op U) {x : SData rEpoch}
     (hrep : CompactedRep U V w N n n_init base s_abs x)
     (hval : InEpochValid V N s_abs o)
-    (hbase : x.regs rBase = base) (harg : argMatch o x.regs)
+    (harg : argMatch base o x.regs)
     (hfit : Fits w (base + inEpochPeakWords V w N n s_abs o)) :
     let s_abs' := ((Dynamic.spec U V U).stepFn s_abs o).1
     let n' := (Dictionary.dom s_abs').card
@@ -1477,7 +1544,7 @@ theorem inEpochOpCode_exec {U V w N n n_init base : ℕ}
         x.addressSpaces L_peak 1 none x.addressSpaces :=
       (StepOk.read hs0 hL hlt6 hcnt).bind (C₂ := 0) (StepOk.ite_pos rfl (StepOk.pure hs0 hL none))
     obtain ⟨y, hex, hyb, hys, hy_base, ho0, ho1⟩ :=
-      inEpochOpCode_of_step hrep.bounded hbase hsafe0 hstep0
+      inEpochOpCode_of_step hrep.bounded (by cases o <;> exact harg.1) hsafe0 hstep0
     have hyf : y.frontier = x.frontier := congrArg (fun s => (s ()).frontier) hys
     have hym : y.mem = x.mem := congrArg (fun s => (s ()).mem) hys
     have hy_rep : CompactedRep U V w 0 0 n_init base s_abs y :=
@@ -1501,14 +1568,14 @@ theorem inEpochOpCode_exec {U V w N n n_init base : ℕ}
       have hs_eq : s_abs' = s_abs := Function.update_eq_self_iff.mpr (hs_none u).symm
       have hn'_eq : n' = 0 :=
         (congrArg (fun d => (Dictionary.dom d).card) hs_eq).trans hrep.card_eq
-      exact ⟨y, _, hex, rfl, by
+      exact ⟨y, _, hex, (decode_none_unit ho0 ho1).2 u, by
           rw [hn'_eq, hs_eq]
           exact hy_rep,
         hy_base, fun addr _ => congrFun hym addr⟩
   · obtain ⟨θ, hsplit⟩ := hrep.active_inv hn
     obtain ⟨y, steps, hex, hdec, hyb, hyf, hsplit_y, hy_base, hbelow, _⟩ :=
       inEpochOpCode_active_exec o hrep.bounded hn hrep.epoch_inv hval hrep.frontier_eq
-        hsplit hbase harg hfit
+        hsplit harg hfit
     exact ⟨y, steps, hex, hdec, compactedRep_of_split hyb hyf hval.2 hsplit_y, hy_base, hbelow⟩
 
 /-- **In-Epoch Distributional Execution (`inEpochOpCode_codeExecDist`):**
@@ -1519,7 +1586,7 @@ theorem inEpochOpCode_codeExecDist {U V w N n n_init base : ℕ}
     {s_abs : Dictionary.State U} (o : Dynamic.Op U) {x : SData rEpoch}
     (hrep : CompactedRep U V w N n n_init base s_abs x)
     (hval : InEpochValid V N s_abs o)
-    (hbase : x.regs rBase = base) (harg : argMatch o x.regs)
+    (harg : argMatch base o x.regs)
     (hfit : Fits w (base + inEpochPeakWords V w N n s_abs o)) :
     let s_abs' := ((Dynamic.spec U V U).stepFn s_abs o).1
     let n' := (Dictionary.dom s_abs').card
@@ -1532,7 +1599,7 @@ theorem inEpochOpCode_codeExecDist {U V w N n n_init base : ℕ}
       (∀ addr < base, y.mem addr = x.mem addr) := by
   obtain ⟨hw, _, _⟩ := rootHeaderValid_bounds hrep.bounded hrep.root_hdr
   obtain ⟨y, steps, hex, hdec, hy_rep, hy_base, hbelow⟩ :=
-    inEpochOpCode_exec o hrep hval hbase harg hfit
+    inEpochOpCode_exec o hrep hval harg hfit
   have hle_succ := Nat.add_le_add_left
     (inEpochPeakWords_le_succinctWords hw hrep.fits_U hrep.pos_U hrep.pos_V hrep.epoch_inv hval)
     base
@@ -1546,13 +1613,13 @@ theorem inEpochOpCode_peakFrontierLe {U V w N n n_init base : ℕ}
     {s_abs : Dictionary.State U} (o : Dynamic.Op U) {x : SData rEpoch}
     (hrep : CompactedRep U V w N n n_init base s_abs x)
     (hval : InEpochValid V N s_abs o)
-    (hbase : x.regs rBase = base) (harg : argMatch o x.regs)
+    (harg : argMatch base o x.regs)
     (hfit : Fits w (base + inEpochPeakWords V w N n s_abs o)) :
     PeakFrontierLe w inEpochOpCode.program ⟨0, x⟩
       (fun _ => base + Dynamic.succinctWords 1355 441 U V w
         (max n (Dictionary.dom ((Dynamic.spec U V U).stepFn s_abs o).1).card)) := by
   obtain ⟨_, _, hex_dist, _, _, _, _⟩ :=
-    inEpochOpCode_codeExecDist o hrep hval hbase harg hfit
+    inEpochOpCode_codeExecDist o hrep hval harg hfit
   exact hex_dist.toExecProgramDist.peakLe
 
 /-- **Uniform-Seed $O(1)$ Expected Amortized In-Epoch Bound (`inEpochOpCode_expected_amortized`):**
@@ -1569,8 +1636,7 @@ theorem inEpochOpCode_expected_amortized {U V w N n n_init base : ℕ}
     (hx_fr : ∀ θ, (xOf θ).frontier = base + compactedEpochWords U V w N n)
     (hx_split : ∀ θ, CompactedSplitRep base (base + offCompItems U w N) U V w N n n_init θ s_abs
       ⟨(xOf θ).mem, (xOf θ).frontier⟩)
-    (hx_base : ∀ θ, (xOf θ).regs rBase = base)
-    (hx_arg : ∀ θ, argMatch o (xOf θ).regs) :
+    (hx_arg : ∀ θ, argMatch base o (xOf θ).regs) :
     let s_abs' := ((Dynamic.spec U V U).stepFn s_abs o).1
     let n' := (Dictionary.dom s_abs').card
     let μ := PMF.uniformOfFintype (QuotHashSeed U N)
@@ -1589,8 +1655,7 @@ theorem inEpochOpCode_expected_amortized {U V w N n n_init base : ℕ}
         (∑' θ, μ θ * (inEpochPotential U w N base (xOf θ) : ℝ≥0∞)) + inEpochCharge := by
   intro s_abs' n' μ
   choose yOf stepsOf hspec using fun θ =>
-    inEpochOpCode_active_exec o (hx_bdd θ) hn hev hval (hx_fr θ) (hx_split θ)
-      (hx_base θ) (hx_arg θ) hfit
+    inEpochOpCode_active_exec o (hx_bdd θ) hn hev hval (hx_fr θ) (hx_split θ) (hx_arg θ) hfit
   refine ⟨yOf, stepsOf, fun θ => ?_, ?_⟩
   · obtain ⟨h1, h2, h3, h4, h5, h6, h7, _⟩ := hspec θ
     exact ⟨h1, h2, h3, h4, h5, h6, h7⟩
