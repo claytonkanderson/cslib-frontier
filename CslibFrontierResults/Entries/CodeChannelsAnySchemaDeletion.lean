@@ -21,7 +21,7 @@ register_result "deletion-channel-all-schemata-p0-p2-p3" where
     { paper := JurgensenKonstantinidis1997,
       theorem := "Theorem 4.1 (citing [59]): every SID channel is a P-channel; Definitions \
         3.2 and 3.3 and condition 𝒫₁; the description of δ(m, l)",
-      locator := "Section 3, pp. 517, 519, 523–524; Section 4, pp. 534–535" }
+      locator := "Section 2, pp. 517, 519; Section 3, pp. 523–524; Section 4, pp. 534–535" }
   ]
   theorems := [
     Cslib.Language.FullChannel.isPChannel_deletion_iff,
