@@ -261,9 +261,7 @@ private theorem intSearchFromImpl_eq (p : ℕ) (A : Matrix (Fin m) (Fin k) ℤ) 
   unfold intSearchFromImpl
   exact gridSearch_eq p N rowsA bNum bDen s.shape s.center
     (fun rem S' X' => intSearchFrom p A β E rem ⟨S', X'⟩)
-    (fun rem S' X' => intSearchFrom p A β E rem ⟨S', X'⟩)
     stepState
-    (fun _ _ _ => rfl)
     (fun _ _ => rfl)
     (fun rem S' X' => by
       rw [intSearchFrom]
@@ -273,9 +271,9 @@ private theorem intSearchFromImpl_eq (p : ℕ) (A : Matrix (Fin m) (Fin k) ℤ) 
       | none => simp
       | some idx => simp [intCut, hv, stepState])
     (fun S' X' idx _ => by
-      simp only [stepState, StoredState.ofIntState, StoredState.toIntState, intStep, newEntry,
-        newCenter, mulVec, dotProduct, of_apply, Fintype.card_fin, rowsA, Fin.getElem_fin,
-        Vector.getElem_ofFn])
+      simp only [stepState, gridStep, StoredState.ofIntState, StoredState.toIntState, intStep,
+        newEntry, newCenter, mulVec, dotProduct, of_apply, Fintype.card_fin, rowsA,
+        Fin.getElem_fin, Vector.getElem_ofFn])
 
 @[local csimp]
 private theorem intSearchFrom_eq_intSearchFromImpl : @intSearchFrom = @intSearchFromImpl := by
