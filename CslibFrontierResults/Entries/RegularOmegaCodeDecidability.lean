@@ -20,7 +20,7 @@ register_result "regular-omega-code-decidability" where
   sources := [
     { paper := JurgensenKonstantinidis1997,
       theorem := "Theorem 3.2 (cases η = ω and η = −ω)",
-      locator := "Vol. 1, Ch. 8, §3, p. 527" }
+      locator := "Vol. 1, Ch. 8, §3, pp. 527–528" }
   ]
   theorems := [
     Cslib.Language.isOmegaCode_accepts_iff,
@@ -33,9 +33,10 @@ register_result "regular-omega-code-decidability" where
     Cslib.Language.accepts_revDFA
   ]
   review := .recorded
-  scope := "Original procedure; the source states the theorem without proof and attributes the ω \
-    case and the ζ case to other papers, which were not consulted. For any Mathlib DFA M over an \
-    inhabited alphabet with finitely many states and decidable acceptance, M.accepts is an ω-code \
+  scope := "Original procedure; the source gives only a proof sketch (p. 528: overlaps of \
+    codewords, and periodicity of overlap sequences for regular K) and attributes the ω case and \
+    the ζ case to other papers, which were not consulted. For any Mathlib DFA M over an inhabited \
+    alphabet with finitely many states and decidable acceptance, M.accepts is an ω-code \
     (IsOmegaCode, from omega-codes) iff M.start is not accepting and the product automaton \
     pairDFA M of regular-code-decidability has no lasso (HasOmegaLasso): a state reachable from \
     the start in which the two marking tracks have differed, the first track is at a factor end \

@@ -20,8 +20,9 @@ import Mathlib.Data.Fintype.Pigeonhole
 Jürgensen and Konstantinidis [JurgensenKonstantinidis1997, Theorem 3.2, p. 527] state that for
 `η ∈ {*, −ω, ω, ζ}`, given a deterministic finite automaton accepting `K ⊆ X⁺`, it is decidable
 whether `K` is an `η`-code; they attribute the procedures for `ω` and `ζ` to other papers and give
-none. The case `η = *` is `Cslib.Language.instDecidableIsUniquelyDecodableAccepts`. This module
-proves the cases `η = ω` and `η = −ω` with an original procedure.
+only a proof sketch (p. 528). The case `η = *` is
+`Cslib.Language.instDecidableIsUniquelyDecodableAccepts`. This module proves the cases `η = ω` and
+`η = −ω` with an original procedure.
 
 The procedure reuses the product automaton `pairDFA M` of the `*` case, which reads a word over
 `α × Bool × Bool` carrying two marking tracks (each mark ends a factor) and records whether the
