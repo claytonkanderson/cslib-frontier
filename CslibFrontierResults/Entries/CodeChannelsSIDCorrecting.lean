@@ -45,7 +45,8 @@ register_result "sid-channel-correcting-decidable" where
     both sides; forall_accepts_editDFA_iff restricts this to runs shorter than twice the number \
     of states (the delay argument of Homophonic.forall_filterMap_eq_of_short), and \
     Channel.decidableIsCorrectingSidGeneral is the resulting decision procedure (a Decidable \
-    definition, not an instance). The automaton reads a common output with, for each side, how \
+    definition, not an instance). K may contain the empty word; then K is not uniquely \
+    decodable. The automaton reads a common output with, for each side, how \
     its input produces it (insert a symbol, consume a codeword position and emit a symbol, or \
     delete a codeword position); each side keeps its last codeword position, its pending \
     insertions capped above every bound, and a bounded history of per-position error profiles. \
