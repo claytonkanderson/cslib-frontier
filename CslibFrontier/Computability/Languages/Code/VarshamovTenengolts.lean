@@ -14,6 +14,7 @@ import CslibFrontier.Foundations.Data.List.InsertIdx
 import CslibFrontier.Foundations.Data.List.WordsOfLength
 import Mathlib.Algebra.BigOperators.Fin
 import Mathlib.Algebra.Order.BigOperators.Group.Finset
+import Mathlib.Data.Bool.Count
 import Mathlib.Data.Set.Finite.List
 
 /-!
@@ -189,7 +190,7 @@ theorem vtChecksum_insertIdx {y : List Bool} {j : ℕ} (hj : j ≤ y.length) (b 
     List.length_take_of_le hj, hy]
   cases b <;> simp [Nat.mul_add] <;> omega
 
-private theorem drop_eraseIdx_self {x : List Bool} {i : ℕ} :
+private theorem drop_eraseIdx_self {α : Type*} {x : List α} {i : ℕ} :
     (x.eraseIdx i).drop i = x.drop (i + 1) := by
   by_cases hi : i < x.length
   · rw [List.eraseIdx_eq_take_drop_succ, List.drop_append_of_le_length (by simp [hi.le])]
@@ -209,10 +210,6 @@ theorem vtChecksum_eraseIdx {x : List Bool} {i : ℕ} (hi : i < x.length) :
   exact hins
 
 /-! ### Deficiency formulas -/
-
-private theorem count_false_add_count_true (l : List Bool) :
-    l.count false + l.count true = l.length := by
-  simpa [List.count_eq_countP] using (l.length_eq_countP_add_countP (· == false)).symm
 
 private theorem vtDeficiency_of_add_lt {n a Δ : ℕ} {x y : List Bool}
     (hx : vtChecksum x % (n + 1) = a % (n + 1))
@@ -264,7 +261,7 @@ theorem vtDeficiency_eraseIdx_true {n a : ℕ} {x : List Bool} (hx : x ∈ vtCod
   have hw : y.count true = (y.take i).count true + (y.drop i).count true := by
     rw [← List.count_append, List.take_append_drop]
   have htake : (y.take i).count false + (y.take i).count true = i := by
-    rw [count_false_add_count_true, List.length_take_of_le hiy]
+    rw [List.count_false_add_count_true, List.length_take_of_le hiy]
   have hsum : vtChecksum x = vtChecksum y + (y.count true + 1 + (y.take i).count false) := by
     have h := vtChecksum_eraseIdx hi
     rw [← hy_def, hb, ← hdrop] at h

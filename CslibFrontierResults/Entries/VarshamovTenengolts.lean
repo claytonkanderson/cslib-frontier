@@ -35,8 +35,7 @@ register_result "varshamov-tenengolts-single-deletion" where
   corollaries := [
     Cslib.Language.vtChecksum_eq_sum_fin,
     Cslib.Language.vtDeficiency_eraseIdx_false,
-    Cslib.Language.vtDeficiency_eraseIdx_true,
-    Cslib.Language.vtDecode_of_length_eq
+    Cslib.Language.vtDeficiency_eraseIdx_true
   ]
   review := .recorded
   reviewNote := "Recorded from Sloane2002 (arXiv:math/0207197v1, Section 2, pp. 3-4, and \
