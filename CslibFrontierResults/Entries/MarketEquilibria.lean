@@ -48,10 +48,12 @@ register_result "walras-law-and-fisher-exchange-reduction" where
     (excessDemand x g ≤ 0 with p g * excessDemand x g = 0). Under local nonsatiation on \
     nonnegative bundles (IsLocallyNonsatiated), every optimal demand profile satisfies Walras's \
     law expenditure p (excessDemand x) = 0 (CodenottiVaradarajan2007, §6.1.1, p. 137). \
-    Positive-budget Fisher markets embed into ExchangeMarket by budget-proportional endowment \
-    shares (toExchangeMarket; CodenottiVaradarajan2007, §6.1.7, p. 140, and §6.2, p. 141), \
-    preserving equilibria up to positive price rescaling; machine-level complexity of the \
-    reduction is not modeled."
+    With positive total budget and locally nonsatiated utilities, budget-proportional \
+    endowments give an exchange market (toExchangeMarket, CodenottiVaradarajan2007, §6.1.7, \
+    p. 140, and §6.2, p. 141). Fisher equilibria are exactly exchange equilibria at prices \
+    where the supply value equals the total budget. An exchange equilibrium with positive \
+    supply value can be rescaled to a Fisher equilibrium by multiplying prices by the total \
+    budget divided by that value. Machine-level complexity of the reduction is not modeled."
 
 register_result "linear-exchange-bang-per-buck" where
   title := "Bang-per-buck equilibrium characterization for linear Arrow-Debreu exchange markets"
