@@ -21,7 +21,8 @@ and the hypercode and uniform code procedures of
 language `0*1`, and the non-linear grammar `S → S S | 0` the infinite language `0⁺`; both are
 neither hypercodes nor uniform codes. The finite language `{01, 10}` is a hypercode and a uniform
 code, `{0, 01}` is neither (`0` is a subword of `01`, and the lengths differ), and the empty
-language (no rules) is both.
+language (no rules) is both. The grammar `S → ε` generates `{ε}`, which `IsHypercode` admits
+(it has no `L ⊆ X⁺` condition, unlike the source's `L_h`) and `IsUniformCode` rejects.
 
 The grammars have one left-hand side and right-hand sides of length at most `2`, so the pumping
 bound is `2 ^ 2 = 4` and the procedures test the words of length below `8`.
@@ -50,6 +51,9 @@ def zeroOneTen : ListGrammar Bool :=
 def zeroZeroOne : ListGrammar Bool :=
   ⟨0, [ListGrammar.termRule 0 [false], ListGrammar.termRule 0 [false, true]]⟩
 
+/-- `S → ε`, generating `{ε}`. -/
+def epsilon : ListGrammar Bool := ⟨0, [ListGrammar.termRule 0 []]⟩
+
 /-- No rules: the empty language. -/
 def noRules : ListGrammar Bool := ⟨0, []⟩
 
@@ -57,17 +61,20 @@ def noRules : ListGrammar Bool := ⟨0, []⟩
 #guard !decide (zeroPlus.toGrammar.language : Set (List Bool)).Finite
 #guard decide (zeroOneTen.toGrammar.language : Set (List Bool)).Finite
 #guard decide (noRules.toGrammar.language : Set (List Bool)).Finite
+#guard decide (epsilon.toGrammar.language : Set (List Bool)).Finite
 
 #guard !decide (IsHypercode (zeroStarOne.toGrammar.language : Set (List Bool)))
 #guard !decide (IsHypercode (zeroPlus.toGrammar.language : Set (List Bool)))
 #guard decide (IsHypercode (zeroOneTen.toGrammar.language : Set (List Bool)))
 #guard !decide (IsHypercode (zeroZeroOne.toGrammar.language : Set (List Bool)))
 #guard decide (IsHypercode (noRules.toGrammar.language : Set (List Bool)))
+#guard decide (IsHypercode (epsilon.toGrammar.language : Set (List Bool)))
 
 #guard !decide (IsUniformCode (zeroStarOne.toGrammar.language : Set (List Bool)))
 #guard !decide (IsUniformCode (zeroPlus.toGrammar.language : Set (List Bool)))
 #guard decide (IsUniformCode (zeroOneTen.toGrammar.language : Set (List Bool)))
 #guard !decide (IsUniformCode (zeroZeroOne.toGrammar.language : Set (List Bool)))
 #guard decide (IsUniformCode (noRules.toGrammar.language : Set (List Bool)))
+#guard !decide (IsUniformCode (epsilon.toGrammar.language : Set (List Bool)))
 
 end CslibFrontierTests.ContextFreeCodeProperties

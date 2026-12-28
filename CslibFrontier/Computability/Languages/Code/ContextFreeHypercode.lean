@@ -15,12 +15,18 @@ import Mathlib.Data.Set.Finite.List
 /-!
 # Deciding hypercodes and uniform codes for context-free languages
 
-Table 9.1 of Jürgensen and Konstantinidis [JurgensenKonstantinidis1997, §9, p. 576] lists the
-classes `L_h` of hypercodes and `L_u` of uniform codes as decidable for regular, linear and
-context-free languages, and notes that their languages are always finite. This module proves the
-entries for context-free languages, given by a Mathlib `ContextFreeGrammar` with decidable equality
-on nonterminals or by a `Cslib.Language.ListGrammar` (which covers the linear grammars), over a
-finite alphabet.
+Table 9.1 of Jürgensen and Konstantinidis [JurgensenKonstantinidis1997, §9, p. 576] marks the
+classes `L_h` of hypercodes and `L_u` of uniform codes as decidable "always" (remark: "always
+finite"), for languages `L ⊆ X⁺` given in some constructive way (§9, p. 575, footnote 40). The
+table names no language class for this row. This module proves decidability for languages given
+by context-free grammars (a Mathlib `ContextFreeGrammar` with decidable equality on nonterminals,
+or a `Cslib.Language.ListGrammar`, which covers the linear grammars) over a finite alphabet. The
+regular case is decided elsewhere (`instDecidableIsHypercodeAccepts`,
+`decidableExistsForallLengthEqAccepts`). The table's unrestricted "always", for any effectively
+given language, is not formalized: read literally, it cannot hold for every such presentation.
+
+`IsHypercode` has no `L ⊆ X⁺` condition, so it holds for `{ε}`, while the source defines `L_h` only
+for subsets of `X⁺`; on such subsets the two agree. `IsUniformCode` excludes `ε`.
 
 A hypercode over a finite alphabet is finite (Theorem 6.2(e), `IsHypercode.finite`), and so is a
 uniform code (its words have one length). Hence `g.language` is a hypercode (a uniform code) iff it
@@ -95,12 +101,12 @@ theorem isUniformCode_language_iff :
   · rwa [coe_shortLanguage_of_finite g h.finite]
   · rwa [← coe_shortLanguage_of_finite g hf]
 
-/-- **Jürgensen–Konstantinidis, Table 9.1, row `L_h`, context-free `L`.** Whether a
+/-- **Jürgensen–Konstantinidis, Table 9.1, row `L_h` ("always"), for context-free `L`.** Whether a
 context-free language over a finite alphabet is a hypercode is decidable. -/
 instance decidableIsHypercodeLanguage : Decidable (IsHypercode (g.language : Set (List T))) :=
   decidable_of_iff _ (isHypercode_language_iff g).symm
 
-/-- **Jürgensen–Konstantinidis, Table 9.1, row `L_u`, context-free `L`.** Whether a
+/-- **Jürgensen–Konstantinidis, Table 9.1, row `L_u` ("always"), for context-free `L`.** Whether a
 context-free language over a finite alphabet is a uniform code is decidable. -/
 instance decidableIsUniformCodeLanguage :
     Decidable (IsUniformCode (g.language : Set (List T))) :=
