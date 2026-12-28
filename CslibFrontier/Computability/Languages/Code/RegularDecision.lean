@@ -62,9 +62,20 @@ def markLast : List α → List (α × Bool)
   | [] => []
   | a :: t => (a, t.isEmpty) :: markLast t
 
+/-- Marking the empty word gives the empty word. -/
+@[simp] theorem markLast_nil : markLast ([] : List α) = [] := by simp [markLast]
+
+/-- Marking a nonempty word marks its first letter iff it is the last. -/
+theorem markLast_cons (a : α) (t : List α) :
+    markLast (a :: t) = (a, t.isEmpty) :: markLast t := by simp [markLast]
+
 /-- A factorization written as one word, with the last letter of each factor marked `true`. -/
 def encodeCuts (L : List (List α)) : List (α × Bool) :=
   (L.map markLast).flatten
+
+/-- The encoding concatenates the marked factors. -/
+theorem encodeCuts_def (L : List (List α)) : encodeCuts L = (L.map markLast).flatten := by
+  rw [encodeCuts]
 
 /-- The empty factorization is encoded by the empty word. -/
 @[simp] theorem encodeCuts_nil : encodeCuts ([] : List (List α)) = [] := by
@@ -88,7 +99,8 @@ theorem map_fst_encodeCuts (L : List (List α)) :
   | nil => rfl
   | cons u L ih => simp [map_fst_markLast, ih]
 
-private theorem markLast_ne_nil {u : List α} (hu : u ≠ []) : markLast u ≠ [] := by
+/-- Marking a nonempty word gives a nonempty word. -/
+theorem markLast_ne_nil {u : List α} (hu : u ≠ []) : markLast u ≠ [] := by
   cases u with
   | nil => exact absurd rfl hu
   | cons a t => simp [markLast]
@@ -353,7 +365,9 @@ theorem cutDFA_evalFrom_markLast_append_encodeCuts (o : Option σ) {s : List α}
   simp only [hacc, ↓reduceIte]
   exact cutDFA_evalFrom_encodeCuts M hY
 
-private theorem divergeDFA_evalFrom (d : ULift.{v} Bool) (z : List (α × Bool × Bool)) :
+/-- The divergence component records whether some letter carries different marks on the two
+tracks. -/
+theorem divergeDFA_evalFrom (d : ULift.{v} Bool) (z : List (α × Bool × Bool)) :
     ((pairDFA.divergeDFA.{u, v} (α := α)).evalFrom d z).down = true ↔
       d.down = true ∨ ∃ x ∈ z, (let (_, left, right) := x; left ≠ right) := by
   induction z generalizing d with
