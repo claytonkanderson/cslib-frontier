@@ -65,7 +65,7 @@ private theorem SearchesWithErrorInPowerExpTime.of_polyTime_linear_preprocessing
     exists_powerReductionEnvelope (D := C) (e := d) hpoly
       (fun a => add_one_le_mul_rpow_one_of_le_mul_add (hμ a)) hp
   obtain ⟨Tℓ', Sℓ', Tv', Sv', c, hℓ', hV', ht'⟩ :=
-    exists_reducedSeedClock hr' hP hX zero_le_one hY hℓ hV ht
+    exists_reducedSeedClock hr' hP hX hY hℓ hV ht
   refine ⟨C', e', ℓ ∘ r, _, Tℓ', Sℓ', Tv', Sv', c, hℓ', hV', ?_, fun a ha => herr (r a) ha⟩
   intro a w hw
   have ha := add_le_add_left (mul_le_mul_of_nonneg_left (hbound a) (Nat.cast_nonneg c)) (c : ℝ)
