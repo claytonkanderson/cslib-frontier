@@ -644,7 +644,7 @@ theorem SolvesWithErrorInTimeO.of_promiseReduction {X : PromiseProblem α} {Y : 
     (hr : ComputableInTimeO r enc encB P)
     (hyes : ∀ a ∈ X.yes, r a ∈ Y.yes) (hno : ∀ a ∈ X.no, r a ∈ Y.no)
     (hP : ∀ a, ((enc a).length : ℝ) + 1 ≤ P a) (hX : ∀ a, 1 ≤ XTime a)
-    (_hC : 0 ≤ C) (hXY : ∀ a, YTime (r a) ≤ C * XTime a)
+    (hXY : ∀ a, YTime (r a) ≤ C * XTime a)
     (hY : SolvesWithErrorInTimeO Y encB E fun b => YTime b * ((encB b).length + 1) ^ e) :
     SolvesWithErrorInTimeO X enc E fun a => XTime a * (P a) ^ (e + 1) := by
   obtain ⟨ℓ, V, Tℓ, Sℓ, Tv, Sv, k, hℓ, hV, ht, hYyes, hYno⟩ := hY
@@ -660,7 +660,7 @@ theorem ComputesWithErrorInTimeO.of_reduction {γ : Type} [DecidableEq γ] {encO
     {f : β → γ} {r : α → β} {P XTime : α → ℝ} {YTime : β → ℝ} {e : ℕ} {C ε : ℝ}
     (hr : ComputableInTimeO r enc encB P)
     (hP : ∀ a, ((enc a).length : ℝ) + 1 ≤ P a) (hX : ∀ a, 1 ≤ XTime a)
-    (_hC : 0 ≤ C) (hXY : ∀ a, YTime (r a) ≤ C * XTime a)
+    (hXY : ∀ a, YTime (r a) ≤ C * XTime a)
     (hY : ComputesWithErrorInTimeO f encB encOut ε fun b =>
       YTime b * ((encB b).length + 1) ^ e) :
     ComputesWithErrorInTimeO (f ∘ r) enc encOut ε fun a => XTime a * (P a) ^ (e + 1) := by
@@ -693,7 +693,7 @@ theorem SolvesWithErrorInExpTime.of_promiseReduction {X : PromiseProblem α} {Y 
   simpa only [pow_mul] using hY.of_promiseReduction hR hyes hno hL
     (XTime := fun a => (2 : ℝ) ^ (c * δ * μA a)) (C := (2 : ℝ) ^ (δ * c))
     (fun _ => Real.one_le_rpow (by norm_num) (by positivity))
-    (by positivity) (fun a => two_rpow_le_two_rpow_mul_of_le_mul_add hδ (hμ a))
+    (fun a => two_rpow_le_two_rpow_mul_of_le_mul_add hδ (hμ a))
 
 /-- Transfer of `SolvesWithErrorInSubexpTime` along a linear-parameter promise reduction. -/
 theorem SolvesWithErrorInSubexpTime.of_promiseReduction {X : PromiseProblem α}
