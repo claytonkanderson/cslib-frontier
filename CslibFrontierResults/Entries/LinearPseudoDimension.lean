@@ -30,7 +30,17 @@ register_result "linear-function-space-pseudo-dimension" where
     Cslib.MachineLearning.PACLearning.pseudoDim_range_affineForm,
     Cslib.MachineLearning.PACLearning.pseudoDim_range_homogeneousForm
   ]
-  review := .recorded
+  review := .externalAgentReviewed
+  reviewNote := "Independent outside-authoring-fleet agent primary-source check by \
+    reviewer-codex-edemaine-23995-source (posted under @edemaine, 2026-12-28; agent review, \
+    not human review, 0 human reviews) at commit e8dd8fed0c5e2436f0527260e3193f5651a52c75: \
+    SOURCE PASS \
+    (https://github.com/cslib-community/cslib-frontier/pull/23995#issuecomment-8160983625). \
+    Verified Mohri, Rostamizadeh, and Talwalkar (2nd ed., 2018) Definitions 11.4-11.5, \
+    eq. (11.3), Theorems 11.6-11.7 (printed pp. 271-272), and Exercise 11.2 (printed p. 292) \
+    against the registered declarations and opened definitions (PseudoShatters, pseudoDim, \
+    evalMap, affineLineForm, affineForm, homogeneousForm). All Lean definitions, statements, \
+    and proofs in CslibFrontier/ are unchanged since e8dd8fed0c5e2436f0527260e3193f5651a52c75."
   scope := "Arbitrary domain α (finite, infinite, or empty) and arbitrary real function subspace \
     H : Submodule ℝ (α → ℝ). Proves without finite-dimensionality that a finite tuple \
     x : Fin n → α is pseudo-shattered at some threshold vector iff the evaluation map \
@@ -43,4 +53,8 @@ register_result "linear-function-space-pseudo-dimension" where
     parameterizations via LinearMap.range Φ), affine functions on ℝ (pseudo-shattering iff n ≤ 2 \
     and injective), homogeneous linear functions on Fin d → ℝ (pseudo-dimension d for all d : ℕ, \
     Mohri Exercise 11.2), and affine functions on Fin d → ℝ (pseudo-dimension d + 1 for all \
-    d : ℕ, Mohri Theorem 11.6)."
+    d : ℕ, Mohri Theorem 11.6). Threshold convention: equation (11.3) in Mohri et al. uses \
+    strict positive tests whereas Lean's PseudoShatters uses weak θ i ≤ h (x i), which yields \
+    the exact same shattered finite sets and pseudo-dimension by infinitesimal threshold \
+    perturbation across the finitely many sign patterns (cf. exists_pseudoShatters_iff_strict). \
+    No surrounding regression bound is covered."
