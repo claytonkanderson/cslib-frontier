@@ -346,6 +346,896 @@ that carries the state from step to step. -/
     (violated A b c).isNone ||
       searchFrom p A b N (StoredState.ofState (step p s.toState (cut A b c)))
 
+private def gridFastSqrtAux : ℕ → ℕ → ℕ
+  | 0, n => Nat.sqrt n
+  | fuel + 1, n =>
+    if n.log2 < 64 then
+      Nat.sqrt n
+    else
+      let s := n.log2 / 4
+      let hi := gridFastSqrtAux fuel (n >>> (2 * s))
+      let g := (hi + 1) <<< s
+      let g1 := (g + n / g) >>> 1
+      if g1 * g1 ≤ n then g1 else g1 - 1
+
+private def gridFastSqrt (n : ℕ) : ℕ :=
+  gridFastSqrtAux 64 n
+
+private def gridDotRowAux {d : ℕ} (a x : Vector ℤ d) : (j : ℕ) → j ≤ d → ℤ → ℤ
+  | 0, _, acc => acc
+  | j + 1, hj, acc =>
+    let aj := a[j]
+    let acc' :=
+      if aj == 0 then acc
+      else
+        let xj := x[j]
+        if xj == 0 then acc
+        else if aj == 1 then acc + xj
+        else if aj == -1 then acc - xj
+        else acc + aj * xj
+    gridDotRowAux a x j (Nat.le_of_succ_le hj) acc'
+
+private def gridDotRow {d : ℕ} (a x : Vector ℤ d) : ℤ :=
+  gridDotRowAux a x d le_rfl 0
+
+private def gridIsZeroRowAux {d : ℕ} (a : Vector ℤ d) : (j : ℕ) → j ≤ d → Bool
+  | 0, _ => true
+  | j + 1, hj => if a[j] == 0 then gridIsZeroRowAux a j (Nat.le_of_succ_le hj) else false
+
+private def gridIsZeroRow {d : ℕ} (a : Vector ℤ d) : Bool :=
+  gridIsZeroRowAux a d le_rfl
+
+private def gridCheckSymm {d : ℕ} (S : Vector (Vector ℤ d) d) : Bool :=
+  (List.finRange d).all fun i => (List.finRange d).all fun j => S[i][j] == S[j][i]
+
+private def gridFindViolatedAux {r d : ℕ} (rowsA : Vector (Vector ℤ d) r) (bNum bDen : Vector ℤ r)
+    (X : Vector ℤ d) : (rem : ℕ) → rem ≤ r → Option (Fin r)
+  | 0, _ => none
+  | rem + 1, hrem =>
+    let idx : Fin r := ⟨r - (rem + 1), by omega⟩
+    if bNum[idx] < bDen[idx] * gridDotRow rowsA[idx] X then
+      some idx
+    else
+      gridFindViolatedAux rowsA bNum bDen X rem (Nat.le_of_succ_le hrem)
+
+private def gridFastNewEntry (twoN2 numScale n1 twoN2N1 σ n1σ denomS vi vj s : ℤ) : ℤ :=
+  if vi == 0 || vj == 0 then
+    if s == 0 then 0 else (numScale * s) / twoN2
+  else if vi == σ then
+    (numScale * (n1 * s - 2 * vj)) / twoN2N1
+  else if vi == -σ then
+    (numScale * (n1 * s + 2 * vj)) / twoN2N1
+  else if vj == σ then
+    (numScale * (n1 * s - 2 * vi)) / twoN2N1
+  else if vj == -σ then
+    (numScale * (n1 * s + 2 * vi)) / twoN2N1
+  else if s == 0 then
+    (numScale * (-(2 * vi * vj))) / denomS
+  else
+    (numScale * (n1σ * s - 2 * vi * vj)) / denomS
+
+private def gridFastNewCenter (p n1SqNat σNat denomCNat : ℕ) (x vi : ℤ) : ℤ :=
+  if vi == 0 then x
+  else
+    let vNat := vi.natAbs
+    let q :=
+      if vNat == σNat then
+        (σNat <<< p) / n1SqNat
+      else
+        ((vNat * vNat) <<< p) / denomCNat
+    let t : ℤ := (gridFastSqrt q : ℤ)
+    if vi < 0 then x + t else x - t
+
+private def gridBuildSymmRows {d : ℕ} (f : Fin d → Fin d → ℤ) :
+    (rem : ℕ) → rem ≤ d → (acc : Array (Vector ℤ d)) → acc.size = d - rem → Vector (Vector ℤ d) d
+  | 0, _, acc, hacc => ⟨acc, by omega⟩
+  | rem + 1, hrem, acc, hacc =>
+    let i := d - (rem + 1)
+    let iFin : Fin d := ⟨i, by omega⟩
+    let row : Vector ℤ d := Vector.ofFn fun j : Fin d =>
+      if hj : j.val < i then
+        acc[j.val][iFin]
+      else
+        f iFin j
+    gridBuildSymmRows f rem (Nat.le_of_succ_le hrem) (acc.push row) (by simp [hacc]; omega)
+
+private def gridSearchGo {r d : ℕ} (p : ℕ) (rowsA : Vector (Vector ℤ d) r) (bNum bDen : Vector ℤ r)
+    (twoN2 numScale n1 twoN2N1 : ℤ) (n1SqNat : ℕ)
+    (fallback : ℕ → Vector (Vector ℤ d) d → Vector ℤ d → Bool) (isSymm : Bool) :
+    ℕ → Vector (Vector ℤ d) d → Vector ℤ d → Bool
+  | 0, _, _ => false
+  | rem + 1, S, X =>
+    match gridFindViolatedAux rowsA bNum bDen X r le_rfl with
+    | none => true
+    | some idx =>
+      match rem with
+      | 0 => false
+      | rem' + 1 =>
+        let a := rowsA[idx]
+        if gridIsZeroRow a then
+          false
+        else
+          let v : Vector ℤ d := Vector.ofFn fun i => gridDotRow a S[i]
+          let σ : ℤ := gridDotRow a v
+          if 0 < σ then
+            let n1σ := n1 * σ
+            let denomS := twoN2 * n1σ
+            let σNat := σ.toNat
+            let denomCNat := n1SqNat * σNat
+            let entryFn : Fin d → Fin d → ℤ := fun i j =>
+              gridFastNewEntry twoN2 numScale n1 twoN2N1 σ n1σ denomS v[i] v[j] S[i][j]
+            let S' : Vector (Vector ℤ d) d :=
+              if isSymm then
+                gridBuildSymmRows entryFn d le_rfl #[] (by simp)
+              else
+                Vector.ofFn fun i => Vector.ofFn fun j => entryFn i j
+            let X' : Vector ℤ d := Vector.ofFn fun i =>
+              gridFastNewCenter p n1SqNat σNat denomCNat X[i] v[i]
+            gridSearchGo p rowsA bNum bDen twoN2 numScale n1 twoN2N1 n1SqNat fallback isSymm
+              (rem' + 1) S' X'
+          else
+            fallback (rem' + 2) S X
+
+/-- Materialized integer-grid ellipsoid search over `2^p`-scaled state arrays `(S, X)` against
+precomputed inequalities `bNum[i] < bDen[i] * (rowsA[i] · X)`. Uses precision-doubling integer
+square roots, algebraic cancellation on sparse and coordinate cuts, and symmetric matrix updates,
+falling back to `fallback rem S X` if a nonzero cut yields a nonpositive quadratic form
+`aᵀ S a ≤ 0`. -/
+def gridSearch (p N : ℕ) (rowsA : Vector (Vector ℤ k) m)
+    (bNum bDen : Vector ℤ m) (S : Vector (Vector ℤ k) k) (X : Vector ℤ k)
+    (fallback : ℕ → Vector (Vector ℤ k) k → Vector ℤ k → Bool) : Bool :=
+  match N with
+  | 0 => false
+  | _ =>
+    let n : ℤ := (k : ℤ)
+    let twoN2 : ℤ := 2 * n * n
+    let numScale : ℤ := twoN2 + 3
+    let n1 : ℤ := n + 1
+    let twoN2N1 : ℤ := twoN2 * n1
+    let n1SqNat : ℕ := (k + 1) * (k + 1)
+    let isSymm : Bool := gridCheckSymm S
+    gridSearchGo p rowsA bNum bDen twoN2 numScale n1 twoN2N1 n1SqNat fallback isSymm N S X
+
+private theorem gridSearch_fastSqrt_eq (fuel n : ℕ) :
+    gridFastSqrtAux fuel n = Nat.sqrt n := by
+  induction fuel generalizing n with
+  | zero => rfl
+  | succ fuel ih =>
+    unfold gridFastSqrtAux
+    split_ifs with h
+    · rfl
+    · dsimp only
+      set s := n.log2 / 4
+      have hne0 : n ≠ 0 := fun h0 => by
+        subst h0
+        simp at h
+      have hshr : n >>> (2 * s) = n / 2 ^ (2 * s) := Nat.shiftRight_eq_div_pow n (2 * s)
+      rw [ih, hshr]
+      set hi := Nat.sqrt (n / 2 ^ (2 * s))
+      set g := (hi + 1) <<< s
+      set g1 := (g + n / g) >>> 1
+      set r0 := Nat.sqrt n
+      have h2p : 2 ^ (2 * s) = 2 ^ s * 2 ^ s := by rw [show 2 * s = s + s by omega, pow_add]
+      have h2s_le_hi : 2 ^ s ≤ hi :=
+        Nat.le_sqrt.2 <| h2p ▸ (Nat.le_div_iff_mul_le (by positivity)).2
+          (by rw [← pow_add, show 2 * s + 2 * s = 4 * s by omega]
+              exact (Nat.pow_le_pow_right (by decide) (by omega)).trans (Nat.log2_self_le hne0))
+      have hhi_sh_le : hi * 2 ^ s ≤ r0 := Nat.le_sqrt.2 <| by
+        have := (Nat.le_div_iff_mul_le (by positivity)).1 (Nat.sqrt_le (n / 2 ^ (2 * s)))
+        nlinarith [h2p]
+      have hg_eq : g = (hi + 1) * 2 ^ s := Nat.shiftLeft_eq _ _
+      have hr0_lt_g : r0 < g := Nat.sqrt_lt'.2 <| by
+        have := (Nat.div_lt_iff_lt_mul (by positivity)).1 (Nat.lt_succ_sqrt (n / 2 ^ (2 * s)))
+        nlinarith [h2p, hg_eq]
+      have hg1_eq : g1 = (g + n / g) / 2 := Nat.shiftRight_eq_div_pow _ 1
+      have hr0_le_g1 : r0 ≤ g1 := by
+        by_contra hlt'
+        rw [hg1_eq] at hlt'
+        have hlt_sum : g + n / g < 2 * r0 := by omega
+        have hmul : n < g * (2 * r0 - g) :=
+          (Nat.lt_mul_div_succ n (by omega)).trans_le (Nat.mul_le_mul_left g (by omega))
+        have hsq : r0 * r0 ≤ n := Nat.sqrt_le n
+        zify [(Nat.le_add_right g (n / g)).trans hlt_sum.le] at hmul hsq
+        nlinarith
+      have hg1_le : g1 ≤ r0 + 1 := by
+        have h2s_sq : 2 ^ s * 2 ^ s ≤ r0 := by nlinarith [h2s_le_hi, hhi_sh_le]
+        have hg_le : g ≤ r0 + 2 ^ s := by nlinarith [hg_eq, hhi_sh_le]
+        have hle3 : g ≤ 2 * r0 + 3 := by nlinarith [Nat.one_le_two_pow (n := s), h2s_sq, hg_le]
+        have hmul : n < g * (2 * r0 + 3 - g) := by
+          have h1 : n < (r0 + 1) * (r0 + 1) := Nat.lt_succ_sqrt n
+          zify [hle3] at h1 hr0_lt_g hg_le h2s_sq ⊢
+          nlinarith [mul_nonneg (show (0 : ℤ) ≤ (2 : ℤ) ^ s - (g - r0) by linarith)
+            (show (0 : ℤ) ≤ (2 : ℤ) ^ s + (g - r0) by linarith)]
+        have := Nat.div_lt_of_lt_mul hmul
+        omega
+      split_ifs with hsq
+      · exact le_antisymm (Nat.le_sqrt.2 hsq) hr0_le_g1
+      · have hne : g1 ≠ r0 := fun heq => hsq (heq ▸ Nat.sqrt_le n)
+        omega
+
+private theorem gridSearch_dotRowAux_eq {d : ℕ} (a x : Vector ℤ d) (j : ℕ) (hj : j ≤ d) (acc : ℤ) :
+    gridDotRowAux a x j hj acc = acc + ∑ i : Fin j, a[i.val] * x[i.val] := by
+  induction j generalizing acc with
+  | zero => simp [gridDotRowAux]
+  | succ j ih =>
+    rw [gridDotRowAux, ih, Fin.sum_univ_castSucc]
+    simp only [Fin.val_castSucc, Fin.val_last]
+    have hterm :
+        (if a[j] == 0 then acc
+          else if x[j] == 0 then acc
+          else if a[j] == 1 then acc + x[j]
+          else if a[j] == -1 then acc - x[j]
+          else acc + a[j] * x[j]) = acc + a[j] * x[j] := by
+      simp only [beq_iff_eq]
+      split_ifs with ha0 hx0 ha1 ham1
+      · simp [ha0]
+      · simp [hx0]
+      · simp [ha1]
+      · simp [ham1, sub_eq_add_neg]
+      · rfl
+    rw [hterm]
+    ring
+
+private theorem gridSearch_dotRow_eq {d : ℕ} (a x : Vector ℤ d) :
+    gridDotRow a x = ∑ i : Fin d, a[i] * x[i] := by
+  simpa [gridDotRow] using gridSearch_dotRowAux_eq a x d le_rfl 0
+
+private theorem gridSearch_isZeroRowAux_eq {d : ℕ} (a : Vector ℤ d) (j : ℕ) (hj : j ≤ d) :
+    gridIsZeroRowAux a j hj = true ↔ ∀ i : Fin j, a[i.val] = 0 := by
+  induction j with
+  | zero => simp [gridIsZeroRowAux]
+  | succ j ih =>
+    rw [gridIsZeroRowAux]
+    by_cases h : a[j] = 0
+    · simp only [h, beq_self_eq_true, ↓reduceIte, ih]
+      refine ⟨fun hall i => ?_, fun hall i' => hall i'.castSucc⟩
+      by_cases hij : i.val < j
+      · exact hall ⟨i.val, hij⟩
+      · have heq : i.val = j := by omega
+        simpa [heq] using h
+    · simp only [beq_iff_eq, h, ↓reduceIte, Bool.false_eq_true, false_iff, not_forall]
+      exact ⟨Fin.last j, h⟩
+
+private theorem gridSearch_isZeroRow_eq {d : ℕ} (a : Vector ℤ d) :
+    gridIsZeroRow a = true ↔ ∀ i : Fin d, a[i] = 0 := by
+  simpa [gridIsZeroRow] using gridSearch_isZeroRowAux_eq a d le_rfl
+
+private theorem gridSearch_checkSymm_eq {d : ℕ} (S : Vector (Vector ℤ d) d) :
+    gridCheckSymm S = true ↔ ∀ i j : Fin d, S[i][j] = S[j][i] := by
+  simp [gridCheckSymm]
+
+private theorem gridSearch_findViolatedAux_eq {r d : ℕ} (rowsA : Vector (Vector ℤ d) r)
+    (bNum bDen : Vector ℤ r) (X : Vector ℤ d) (rem : ℕ) (hrem : rem ≤ r) :
+    gridFindViolatedAux rowsA bNum bDen X rem hrem =
+      ((List.finRange r).drop (r - rem)).find? fun idx =>
+        decide (bNum[idx] < bDen[idx] * ∑ j : Fin d, rowsA[idx][j] * X[j]) := by
+  induction rem with
+  | zero =>
+    have hge : (List.finRange r).length ≤ r - 0 := by simp
+    rw [gridFindViolatedAux, List.drop_eq_nil_of_le hge, List.find?_nil]
+  | succ rem ih =>
+    rw [gridFindViolatedAux]
+    dsimp only
+    set idx : Fin r := ⟨r - (rem + 1), by omega⟩
+    have hdrop : (List.finRange r).drop (r - (rem + 1)) =
+        idx :: (List.finRange r).drop (r - rem) := by
+      have hlen : r - (rem + 1) < (List.finRange r).length := by simp; omega
+      have hsucc : r - (rem + 1) + 1 = r - rem := by omega
+      simpa [idx, List.getElem_finRange, hsucc] using List.drop_eq_getElem_cons hlen
+    rw [hdrop, List.find?_cons]
+    simp only [gridSearch_dotRow_eq, Fin.getElem_fin]
+    split_ifs with hc
+    · simp only [idx, hc, decide_true]
+    · simp only [idx, hc, decide_false]
+      exact ih (Nat.le_of_succ_le hrem)
+
+private theorem gridSearch_fastNewEntry_eq (d : ℕ) {σ : ℤ} (hσ : 0 < σ) (vi vj s : ℤ) :
+    let n : ℤ := (d : ℤ)
+    let twoN2 : ℤ := 2 * n * n
+    let numScale : ℤ := twoN2 + 3
+    let n1 : ℤ := n + 1
+    let twoN2N1 : ℤ := twoN2 * n1
+    let n1σ : ℤ := n1 * σ
+    let denomS : ℤ := twoN2 * n1σ
+    gridFastNewEntry twoN2 numScale n1 twoN2N1 σ n1σ denomS vi vj s =
+      (2 * n ^ 2 + 3) * ((n + 1) * σ * s - 2 * vi * vj) / (2 * n ^ 2 * (n + 1) * σ) := by
+  intro n twoN2 numScale n1 twoN2N1 n1σ denomS
+  have hn1σ : (0 : ℤ) < (n + 1) * σ := mul_pos (by positivity) hσ
+  have hcancel : ∀ a b : ℤ, (σ * a) / (σ * b) = a / b := fun a b =>
+    Int.mul_ediv_mul_of_pos a b hσ
+  unfold gridFastNewEntry
+  simp only [twoN2, numScale, n1, twoN2N1, n1σ, denomS, Bool.or_eq_true, beq_iff_eq]
+  split_ifs with h0 hs hvi hvim hvj hvjm hs0
+  · rw [hs]
+    rcases h0 with rfl | rfl <;> simp
+  · have hmul : vi * vj = 0 := by rcases h0 with rfl | rfl <;> simp
+    rw [show (2 * n ^ 2 + 3) * ((n + 1) * σ * s - 2 * vi * vj) =
+        ((n + 1) * σ) * ((2 * n * n + 3) * s) by rw [mul_assoc 2, hmul]; ring,
+      show 2 * n ^ 2 * (n + 1) * σ = ((n + 1) * σ) * (2 * n * n) by ring,
+      Int.mul_ediv_mul_of_pos _ _ hn1σ]
+  · rw [hvi, show (2 * n ^ 2 + 3) * ((n + 1) * σ * s - 2 * σ * vj) =
+        σ * ((2 * n * n + 3) * ((n + 1) * s - 2 * vj)) by ring,
+      show 2 * n ^ 2 * (n + 1) * σ = σ * (2 * n * n * (n + 1)) by ring, hcancel]
+  · rw [hvim, show (2 * n ^ 2 + 3) * ((n + 1) * σ * s - 2 * -σ * vj) =
+        σ * ((2 * n * n + 3) * ((n + 1) * s + 2 * vj)) by ring,
+      show 2 * n ^ 2 * (n + 1) * σ = σ * (2 * n * n * (n + 1)) by ring, hcancel]
+  · rw [hvj, show (2 * n ^ 2 + 3) * ((n + 1) * σ * s - 2 * vi * σ) =
+        σ * ((2 * n * n + 3) * ((n + 1) * s - 2 * vi)) by ring,
+      show 2 * n ^ 2 * (n + 1) * σ = σ * (2 * n * n * (n + 1)) by ring, hcancel]
+  · rw [hvjm, show (2 * n ^ 2 + 3) * ((n + 1) * σ * s - 2 * vi * -σ) =
+        σ * ((2 * n * n + 3) * ((n + 1) * s + 2 * vi)) by ring,
+      show 2 * n ^ 2 * (n + 1) * σ = σ * (2 * n * n * (n + 1)) by ring, hcancel]
+  · rw [hs0]
+    congr 1 <;> ring
+  · congr 1 <;> ring
+
+private theorem gridSearch_fastNewCenter_eq (p d : ℕ) {σ : ℤ} (hσ : 0 < σ) (x vi : ℤ) :
+    let n1SqNat : ℕ := (d + 1) * (d + 1)
+    let σNat : ℕ := σ.toNat
+    let denomCNat : ℕ := n1SqNat * σNat
+    gridFastNewCenter p n1SqNat σNat denomCNat x vi =
+      let t : ℤ := Nat.sqrt ((2 : ℤ) ^ p * vi ^ 2 / (((d : ℤ) + 1) ^ 2 * σ)).toNat
+      if vi < 0 then x + t else x - t := by
+  intro n1SqNat σNat denomCNat
+  unfold gridFastNewCenter
+  dsimp only
+  by_cases h0 : vi = 0
+  · simp [h0]
+  · simp only [beq_iff_eq, h0, ↓reduceIte]
+    have hσNat_pos : 0 < σNat := by omega
+    have hσ_cast : (σNat : ℤ) = σ := Int.toNat_of_nonneg hσ.le
+    have hnum : (2 : ℤ) ^ p * vi ^ 2 = (((vi.natAbs * vi.natAbs) <<< p : ℕ) : ℤ) := by
+      rw [Nat.shiftLeft_eq]
+      push_cast
+      rw [← sq, sq_abs, mul_comm]
+    have hden : (((d : ℤ) + 1) ^ 2 * σ) = (denomCNat : ℤ) := by
+      simp only [denomCNat, n1SqNat, Nat.cast_mul, Nat.cast_add, Nat.cast_one, hσ_cast, sq]
+    have hdiv : ((2 : ℤ) ^ p * vi ^ 2 / (((d : ℤ) + 1) ^ 2 * σ)).toNat =
+        ((vi.natAbs * vi.natAbs) <<< p) / denomCNat := by
+      rw [hnum, hden, ← Int.natCast_ediv, Int.toNat_natCast]
+    have hq : (if vi.natAbs = σNat then (σNat <<< p) / n1SqNat
+        else ((vi.natAbs * vi.natAbs) <<< p) / denomCNat) =
+        ((vi.natAbs * vi.natAbs) <<< p) / denomCNat := by
+      split_ifs with hvs
+      · rw [hvs, show denomCNat = n1SqNat * σNat from rfl, Nat.shiftLeft_eq, Nat.shiftLeft_eq,
+          show σNat * σNat * 2 ^ p = (σNat * 2 ^ p) * σNat by ring,
+          Nat.mul_div_mul_right _ _ hσNat_pos]
+      · rfl
+    rw [hq, ← hdiv, gridFastSqrt, gridSearch_fastSqrt_eq]
+
+private theorem gridSearch_buildSymmRows_eq {d : ℕ} (f : Fin d → Fin d → ℤ)
+    (hsymm : ∀ a b : Fin d, f a b = f b a) (rem : ℕ) (hrem : rem ≤ d)
+    (acc : Array (Vector ℤ d)) (hacc : acc.size = d - rem)
+    (hinv : ∀ r (hr : r < d - rem) (c : Fin d), acc[r][c] = f ⟨r, by omega⟩ c) :
+    gridBuildSymmRows f rem hrem acc hacc =
+      Vector.ofFn fun r => Vector.ofFn fun c => f r c := by
+  induction rem generalizing acc with
+  | zero =>
+    rw [gridBuildSymmRows]
+    ext r hr c hc
+    simp only [Vector.getElem_mk, Vector.getElem_ofFn]
+    exact hinv r (by omega) ⟨c, hc⟩
+  | succ rem ih =>
+    rw [gridBuildSymmRows]
+    dsimp only
+    apply ih (Nat.le_of_succ_le hrem) (acc.push _) (by simp [hacc]; omega)
+    intro r hr c
+    rw [Array.getElem_push]
+    split_ifs with hlt
+    · exact hinv r (hacc ▸ hlt) c
+    · have hr_eq : r = d - (rem + 1) := by omega
+      subst hr_eq
+      simp only [Fin.getElem_fin, Vector.getElem_ofFn]
+      split_ifs with hc
+      · simpa [Fin.getElem_fin] using
+          (hinv c.val hc ⟨d - (rem + 1), by omega⟩).trans (hsymm c ⟨d - (rem + 1), by omega⟩)
+      · rfl
+
+private theorem gridSearch_zero_row_false {r d : ℕ} (rowsA : Vector (Vector ℤ d) r)
+    (bNum bDen : Vector ℤ r)
+    (loop : ℕ → Vector (Vector ℤ d) d → Vector ℤ d → Bool)
+    (stepState : Vector (Vector ℤ d) d → Vector ℤ d → Fin r → Vector (Vector ℤ d) d × Vector ℤ d)
+    (hzero : ∀ S' X', loop 0 S' X' = false)
+    (hsucc : ∀ rem S' X',
+      loop (rem + 1) S' X' =
+        match (List.finRange r).find? fun idx =>
+            decide (bNum[idx] < bDen[idx] * ∑ j : Fin d, rowsA[idx][j] * X'[j]) with
+        | none => true
+        | some idx => loop rem (stepState S' X' idx).1 (stepState S' X' idx).2)
+    (idx : Fin r) (hrow : ∀ j : Fin d, rowsA[idx][j] = 0) (hlt : bNum[idx] < bDen[idx] * 0) :
+    ∀ rem S' X', loop rem S' X' = false := by
+  intro rem
+  induction rem with
+  | zero => intro S' X'; exact hzero S' X'
+  | succ rem ih =>
+    intro S' X'
+    rw [hsucc]
+    cases hf : (List.finRange r).find? fun i =>
+        decide (bNum[i] < bDen[i] * ∑ j : Fin d, rowsA[i][j] * X'[j]) with
+    | none =>
+      have hno := (List.find?_eq_none.1 hf) idx (List.mem_finRange idx)
+      simp only [hrow, zero_mul, Finset.sum_const_zero, decide_eq_true_eq] at hno
+      exact absurd hlt hno
+    | some _ => exact ih _ _
+
+private theorem gridSearch_step_pair_eq {d : ℕ} (p : ℕ) (a : Vector ℤ d)
+    (S : Vector (Vector ℤ d) d) (X : Vector ℤ d) (isSymm : Bool)
+    (hsymm : isSymm = true → ∀ i j : Fin d, S[i][j] = S[j][i])
+    (hσ : (0 : ℤ) < gridDotRow a (Vector.ofFn fun i => gridDotRow a S[i])) :
+    let n : ℤ := (d : ℤ)
+    let twoN2 : ℤ := 2 * n * n
+    let numScale : ℤ := twoN2 + 3
+    let n1 : ℤ := n + 1
+    let twoN2N1 : ℤ := twoN2 * n1
+    let n1SqNat : ℕ := (d + 1) * (d + 1)
+    let v : Vector ℤ d := Vector.ofFn fun i => gridDotRow a S[i]
+    let σ : ℤ := gridDotRow a v
+    let entryFn : Fin d → Fin d → ℤ := fun i j =>
+      gridFastNewEntry twoN2 numScale n1 twoN2N1 σ (n1 * σ) (twoN2 * (n1 * σ))
+        v[i] v[j] S[i][j]
+    let S' : Vector (Vector ℤ d) d :=
+      if isSymm then gridBuildSymmRows entryFn d le_rfl #[] (by simp)
+      else Vector.ofFn fun i => Vector.ofFn fun j => entryFn i j
+    let X' : Vector ℤ d := Vector.ofFn fun i =>
+      gridFastNewCenter p n1SqNat σ.toNat (n1SqNat * σ.toNat) X[i] v[i]
+    let vFn : Fin d → ℤ := fun r => ∑ c : Fin d, S[r][c] * a[c]
+    let σVal : ℤ := ∑ r : Fin d, a[r] * vFn r
+    S' = Vector.ofFn (fun r => Vector.ofFn fun c =>
+        (2 * (d : ℤ) ^ 2 + 3) * (((d : ℤ) + 1) * σVal * S[r][c] - 2 * vFn r * vFn c) /
+          (2 * (d : ℤ) ^ 2 * ((d : ℤ) + 1) * σVal)) ∧
+      X' = Vector.ofFn (fun r =>
+        let t : ℤ := Nat.sqrt ((2 : ℤ) ^ p * (vFn r) ^ 2 / (((d : ℤ) + 1) ^ 2 * σVal)).toNat
+        if vFn r < 0 then X[r] + t else X[r] - t) := by
+  intro n twoN2 numScale n1 twoN2N1 n1SqNat v σ entryFn S' X' vFn σVal
+  have hv_apply : ∀ r : Fin d, v[r] = vFn r := fun r => by
+    simp only [v, Fin.getElem_fin, Vector.getElem_ofFn, gridSearch_dotRow_eq, vFn]
+    exact Finset.sum_congr rfl fun c _ => mul_comm _ _
+  have hσ_eq : σ = σVal := by
+    simp only [σ, gridSearch_dotRow_eq, σVal]
+    exact Finset.sum_congr rfl fun r _ => by rw [hv_apply r]
+  have hσ' : (0 : ℤ) < σVal := hσ_eq ▸ hσ
+  have hentry : ∀ r c : Fin d, entryFn r c =
+      (2 * (d : ℤ) ^ 2 + 3) * (((d : ℤ) + 1) * σVal * S[r][c] - 2 * vFn r * vFn c) /
+        (2 * (d : ℤ) ^ 2 * ((d : ℤ) + 1) * σVal) := fun r c => by
+    simp only [entryFn, hv_apply, hσ_eq]
+    exact gridSearch_fastNewEntry_eq d hσ' (vFn r) (vFn c) S[r][c]
+  refine ⟨?_, ?_⟩
+  · dsimp only [S']
+    by_cases hsy : isSymm = true
+    · rw [ite_eq_left hsy, gridSearch_buildSymmRows_eq entryFn (fun r c => by
+        rw [hentry, hentry, hsymm hsy r c]
+        congr 2
+        ring) d le_rfl #[] (by simp) (fun _ h => absurd h (by omega))]
+      ext r hr c hc
+      simpa [Vector.getElem_ofFn] using hentry ⟨r, hr⟩ ⟨c, hc⟩
+    · rw [ite_eq_right hsy]
+      ext r hr c hc
+      simpa [Vector.getElem_ofFn] using hentry ⟨r, hr⟩ ⟨c, hc⟩
+  · ext r hr
+    simp only [X', Vector.getElem_ofFn, hv_apply, hσ_eq]
+    exact gridSearch_fastNewCenter_eq p d hσ' X[r] (vFn ⟨r, hr⟩)
+
+private theorem gridSearch_go_eq {r d : ℕ} (p N : ℕ) (rowsA : Vector (Vector ℤ d) r)
+    (bNum bDen : Vector ℤ r) (S : Vector (Vector ℤ d) d) (X : Vector ℤ d)
+    (fallback loop : ℕ → Vector (Vector ℤ d) d → Vector ℤ d → Bool)
+    (stepState : Vector (Vector ℤ d) d → Vector ℤ d → Fin r → Vector (Vector ℤ d) d × Vector ℤ d)
+    (hfb : ∀ rem S' X', fallback rem S' X' = loop rem S' X')
+    (hzero : ∀ S' X', loop 0 S' X' = false)
+    (hsucc : ∀ rem S' X',
+      loop (rem + 1) S' X' =
+        match (List.finRange r).find? fun idx =>
+            decide (bNum[idx] < bDen[idx] * ∑ j : Fin d, rowsA[idx][j] * X'[j]) with
+        | none => true
+        | some idx => loop rem (stepState S' X' idx).1 (stepState S' X' idx).2)
+    (hstep : ∀ S' X' idx,
+      (0 : ℤ) < ∑ a : Fin d, rowsA[idx][a] * ∑ b : Fin d, S'[a][b] * rowsA[idx][b] →
+      let v : Fin d → ℤ := fun a => ∑ b : Fin d, S'[a][b] * rowsA[idx][b]
+      let σ : ℤ := ∑ a : Fin d, rowsA[idx][a] * v a
+      stepState S' X' idx =
+        (Vector.ofFn fun a => Vector.ofFn fun b =>
+          (2 * (d : ℤ) ^ 2 + 3) * (((d : ℤ) + 1) * σ * S'[a][b] - 2 * v a * v b) /
+            (2 * (d : ℤ) ^ 2 * ((d : ℤ) + 1) * σ),
+         Vector.ofFn fun a =>
+          let t : ℤ := Nat.sqrt ((2 : ℤ) ^ p * (v a) ^ 2 / (((d : ℤ) + 1) ^ 2 * σ)).toNat
+          if v a < 0 then X'[a] + t else X'[a] - t))
+    (isSymm : Bool) (hsymm : isSymm = true → ∀ a b : Fin d, S[a][b] = S[b][a]) :
+    let n : ℤ := (d : ℤ)
+    let twoN2 : ℤ := 2 * n * n
+    let numScale : ℤ := twoN2 + 3
+    let n1 : ℤ := n + 1
+    let twoN2N1 : ℤ := twoN2 * n1
+    let n1SqNat : ℕ := (d + 1) * (d + 1)
+    gridSearchGo p rowsA bNum bDen twoN2 numScale n1 twoN2N1 n1SqNat fallback isSymm N S X =
+      loop N S X := by
+  intro n twoN2 numScale n1 twoN2N1 n1SqNat
+  induction N generalizing S X with
+  | zero => exact (hzero S X).symm
+  | succ rem ih =>
+    rw [gridSearchGo, hsucc, gridSearch_findViolatedAux_eq, Nat.sub_self, List.drop_zero]
+    cases hf : (List.finRange r).find? fun idx =>
+        decide (bNum[idx] < bDen[idx] * ∑ j : Fin d, rowsA[idx][j] * X[j]) with
+    | none => rfl
+    | some idx =>
+      cases rem with
+      | zero => exact (hzero _ _).symm
+      | succ rem' =>
+        dsimp only
+        by_cases hz : gridIsZeroRow rowsA[idx] = true
+        · rw [ite_eq_left hz]
+          have hrow := (gridSearch_isZeroRow_eq rowsA[idx]).1 hz
+          have hlt : bNum[idx] < bDen[idx] * ∑ j : Fin d, rowsA[idx][j] * X[j] := by
+            simpa using List.find?_some hf
+          simp only [hrow, zero_mul, Finset.sum_const_zero] at hlt
+          exact (gridSearch_zero_row_false rowsA bNum bDen loop stepState hzero hsucc idx hrow hlt
+            (rem' + 1) _ _).symm
+        · rw [ite_eq_right hz]
+          by_cases hσ : (0 : ℤ) < gridDotRow rowsA[idx]
+              (Vector.ofFn fun i => gridDotRow rowsA[idx] S[i])
+          · rw [ite_eq_left hσ]
+            obtain ⟨hS', hX'⟩ := gridSearch_step_pair_eq p rowsA[idx] S X isSymm hsymm hσ
+            have hσ' : (0 : ℤ) < ∑ a : Fin d,
+                rowsA[idx][a] * ∑ b : Fin d, S[a][b] * rowsA[idx][b] := by
+              rw [gridSearch_dotRow_eq] at hσ
+              refine hσ.trans_eq (Finset.sum_congr rfl fun a _ => ?_)
+              simp only [Fin.getElem_fin, Vector.getElem_ofFn, gridSearch_dotRow_eq]
+              congr 1
+              exact Finset.sum_congr rfl fun b _ => mul_comm _ _
+            have hstepEq := hstep S X idx hσ'
+            have hS1 : _ = (stepState S X idx).1 := hS'.trans (by
+              simpa [Fin.getElem_fin] using (congrArg Prod.fst hstepEq).symm)
+            have hX1 : _ = (stepState S X idx).2 := hX'.trans (by
+              simpa [Fin.getElem_fin] using (congrArg Prod.snd hstepEq).symm)
+            rw [hS1, hX1]
+            refine ih _ _ fun hsy a b => ?_
+            have hab : S[a.val][b.val] = S[b.val][a.val] := hsymm hsy a b
+            rw [hstepEq]
+            simp only [Fin.getElem_fin, Vector.getElem_ofFn, hab]
+            congr 2
+            ring
+          · rw [ite_eq_right hσ, hfb, hsucc, hf]
+
+/-- `gridSearch` computes the same Boolean result as any abstract fixed-point search loop `loop`
+whose step matches the exact integer-grid update whenever `0 < aᵀ S a` and agrees with `fallback`
+otherwise. -/
+theorem gridSearch_eq (p N : ℕ) (rowsA : Vector (Vector ℤ k) m)
+    (bNum bDen : Vector ℤ m) (S : Vector (Vector ℤ k) k) (X : Vector ℤ k)
+    (fallback loop : ℕ → Vector (Vector ℤ k) k → Vector ℤ k → Bool)
+    (stepState : Vector (Vector ℤ k) k → Vector ℤ k → Fin m → Vector (Vector ℤ k) k × Vector ℤ k)
+    (hfb : ∀ rem S' X', fallback rem S' X' = loop rem S' X')
+    (hzero : ∀ S' X', loop 0 S' X' = false)
+    (hsucc : ∀ rem S' X',
+      loop (rem + 1) S' X' =
+        match (List.finRange m).find? fun idx =>
+            decide (bNum[idx] < bDen[idx] * ∑ j : Fin k, rowsA[idx][j] * X'[j]) with
+        | none => true
+        | some idx => loop rem (stepState S' X' idx).1 (stepState S' X' idx).2)
+    (hstep : ∀ S' X' idx,
+      (0 : ℤ) < ∑ a : Fin k, rowsA[idx][a] * ∑ b : Fin k, S'[a][b] * rowsA[idx][b] →
+      let v : Fin k → ℤ := fun a => ∑ b : Fin k, S'[a][b] * rowsA[idx][b]
+      let σ : ℤ := ∑ a : Fin k, rowsA[idx][a] * v a
+      stepState S' X' idx =
+        (Vector.ofFn fun a => Vector.ofFn fun b =>
+          (2 * (k : ℤ) ^ 2 + 3) * (((k : ℤ) + 1) * σ * S'[a][b] - 2 * v a * v b) /
+            (2 * (k : ℤ) ^ 2 * ((k : ℤ) + 1) * σ),
+         Vector.ofFn fun a =>
+          let t : ℤ := Nat.sqrt ((2 : ℤ) ^ p * (v a) ^ 2 / (((k : ℤ) + 1) ^ 2 * σ)).toNat
+          if v a < 0 then X'[a] + t else X'[a] - t)) :
+    gridSearch p N rowsA bNum bDen S X fallback = loop N S X := by
+  cases N with
+  | zero => exact (hzero S X).symm
+  | succ N' =>
+    exact gridSearch_go_eq p (N' + 1) rowsA bNum bDen S X fallback loop stepState
+      hfb hzero hsucc hstep (gridCheckSymm S) (gridSearch_checkSymm_eq S).1
+
+private def toRatStored (p : ℕ) (S : Vector (Vector ℤ k) k) (X : Vector ℤ k) : StoredState ℚ k where
+  shape := Vector.ofFn fun i => Vector.ofFn fun j => (S[i][j] : ℚ) / 2 ^ p
+  center := Vector.ofFn fun i => (X[i] : ℚ) / 2 ^ p
+
+private def isGridRat (p : ℕ) (q : ℚ) : Bool :=
+  q.num == 0 || q.den == 1 || (q.den.log2 ≤ p && (1 <<< q.den.log2) == q.den)
+
+private def ratToGrid (p : ℕ) (twoP : ℤ) (q : ℚ) : ℤ :=
+  if q.num == 0 then 0
+  else if q.den == 1 then q.num * twoP
+  else q.num * ((1 <<< (p - q.den.log2) : ℕ) : ℤ)
+
+private def isGridState (p : ℕ) (s : StoredState ℚ k) : Bool :=
+  ((List.finRange k).all fun i => (List.finRange k).all fun j => isGridRat p s.shape[i][j]) &&
+    (List.finRange k).all fun i => isGridRat p s.center[i]
+
+private def searchFromImpl (p : ℕ) (A : Matrix (Fin m) (Fin k) ℤ) (b : Fin m → ℚ) :
+    ℕ → StoredState ℚ k → Bool
+  | 0, _ => false
+  | N' + 1, s =>
+    if isGridState p s then
+      let twoP : ℤ := ((1 <<< p : ℕ) : ℤ)
+      let S : Vector (Vector ℤ k) k :=
+        Vector.ofFn fun i => Vector.ofFn fun j => ratToGrid p twoP s.shape[i][j]
+      let X : Vector ℤ k := Vector.ofFn fun i => ratToGrid p twoP s.center[i]
+      let rowsA : Vector (Vector ℤ k) m := Vector.ofFn fun i => Vector.ofFn fun j => A i j
+      let bVec : Vector ℚ m := Vector.ofFn b
+      let bNum : Vector ℤ m := Vector.ofFn fun i => bVec[i].num * twoP
+      let bDen : Vector ℤ m := Vector.ofFn fun i => (bVec[i].den : ℤ)
+      gridSearch p (N' + 1) rowsA bNum bDen S X
+        (fun rem S' X' => searchFrom p A b rem (toRatStored p S' X'))
+    else
+      let c := s.toState.center
+      match violated A b c with
+      | none => true
+      | some i =>
+        match N' with
+        | 0 => false
+        | _ =>
+          searchFromImpl p A b N' (StoredState.ofState (step p s.toState (fun j => (A i j : ℚ))))
+
+private theorem ratToGrid_eq {p : ℕ} {q : ℚ} (h : isGridRat p q = true) :
+    (ratToGrid p ((1 <<< p : ℕ) : ℤ) q : ℚ) / 2 ^ p = q := by
+  have h2p : (2 : ℚ) ^ p ≠ 0 := by positivity
+  have hsh : (((1 <<< p : ℕ) : ℤ) : ℚ) = (2 : ℚ) ^ p := by
+    rw [Nat.shiftLeft_eq]
+    push_cast
+    ring
+  unfold isGridRat at h
+  unfold ratToGrid
+  simp only [Bool.or_eq_true, Bool.and_eq_true, beq_iff_eq, decide_eq_true_eq] at h ⊢
+  split_ifs with h0 h1
+  · rw [← Rat.num_div_den q, h0]
+    simp
+  · rw [Int.cast_mul, hsh, mul_div_cancel_right₀ _ h2p, ← Rat.num_div_den q, h1]
+    simp
+  · rcases h with (h0' | h1') | ⟨hle, hden⟩
+    · exact absurd h0' h0
+    · exact absurd h1' h1
+    · have hden' : (q.den : ℚ) = (2 : ℚ) ^ q.den.log2 := by
+        conv_lhs => rw [← hden]
+        rw [Nat.shiftLeft_eq]
+        push_cast
+        ring
+      have hpow : (2 : ℚ) ^ p = (2 : ℚ) ^ (p - q.den.log2) * (2 : ℚ) ^ q.den.log2 := by
+        rw [← pow_add, Nat.sub_add_cancel hle]
+      conv_rhs => rw [← Rat.num_div_den q, hden']
+      rw [Int.cast_mul, Nat.shiftLeft_eq, one_mul, Int.cast_natCast, Nat.cast_pow, Nat.cast_ofNat,
+        hpow]
+      field_simp
+
+private theorem toRatStored_injective {p : ℕ} {S₁ S₂ : Vector (Vector ℤ k) k}
+    {X₁ X₂ : Vector ℤ k} (h : toRatStored p S₁ X₁ = toRatStored p S₂ X₂) :
+    (S₁, X₁) = (S₂, X₂) := by
+  have h2 : (2 : ℚ) ^ p ≠ 0 := by positivity
+  simp only [toRatStored, StoredState.mk.injEq] at h
+  refine Prod.ext ?_ ?_
+  · ext r hr c hc
+    have hrc := congrArg (fun v : Vector (Vector ℚ k) k => v[r][c]) h.1
+    simp only [Vector.getElem_ofFn] at hrc
+    exact_mod_cast (div_left_inj₀ h2).1 hrc
+  · ext r hr
+    have hr' := congrArg (fun v : Vector ℚ k => v[r]) h.2
+    simp only [Vector.getElem_ofFn] at hr'
+    exact_mod_cast (div_left_inj₀ h2).1 hr'
+
+private theorem violated_toRatStored (p : ℕ) (A : Matrix (Fin m) (Fin k) ℤ) (b : Fin m → ℚ)
+    (S : Vector (Vector ℤ k) k) (X : Vector ℤ k) :
+    ((List.finRange m).find? fun idx =>
+      decide ((b idx).num * ((1 <<< p : ℕ) : ℤ) <
+        ((b idx).den : ℤ) * ∑ j : Fin k, A idx j * X[j])) =
+      violated A b (toRatStored p S X).toState.center := by
+  unfold violated
+  congr 1
+  funext idx
+  have hden : (0 : ℚ) < (b idx).den := by exact_mod_cast (b idx).den_pos
+  have h2 : (0 : ℚ) < 2 ^ p := by positivity
+  have hsum : ∑ j : Fin k, (A idx j : ℚ) * ((X[j] : ℚ) / 2 ^ p) =
+      ((∑ j : Fin k, A idx j * X[j] : ℤ) : ℚ) / 2 ^ p := by
+    push_cast
+    rw [Finset.sum_div]
+    exact Finset.sum_congr rfl fun j _ => by ring
+  simp only [toRatStored, StoredState.toState, Fin.getElem_fin, Vector.getElem_ofFn]
+  refine decide_eq_decide.2 ?_
+  conv_rhs => rw [← Rat.num_div_den (b idx)]
+  have hsum' : ∑ j : Fin k, (A idx j : ℚ) * ((X[j.val] : ℚ) / 2 ^ p) =
+      ((∑ j : Fin k, A idx j * X[j] : ℤ) : ℚ) / 2 ^ p := by
+    simpa [Fin.getElem_fin] using hsum
+  rw [hsum', div_lt_div_iff₀ hden h2, mul_comm _ ((b idx).den : ℚ)]
+  have hcast : (((b idx).num * ((1 <<< p : ℕ) : ℤ) : ℤ) : ℚ) = (b idx).num * 2 ^ p := by
+    rw [Int.cast_mul, Int.cast_natCast, Nat.shiftLeft_eq]
+    push_cast
+    ring
+  rw [← hcast, ← Int.cast_natCast (R := ℚ) (b idx).den, ← Int.cast_mul, Int.cast_lt]
+  simp only [Fin.getElem_fin]
+
+private theorem ratStep_toRatStored_eq (p : ℕ) (S : Vector (Vector ℤ k) k) (X : Vector ℤ k)
+    (a : Fin k → ℤ) (hσ : (0 : ℤ) < ∑ r : Fin k, a r * ∑ c : Fin k, S[r][c] * a c) :
+    let v : Fin k → ℤ := fun r => ∑ c : Fin k, S[r][c] * a c
+    let σ : ℤ := ∑ r : Fin k, a r * v r
+    StoredState.ofState (step p (toRatStored p S X).toState (fun j => (a j : ℚ))) =
+      toRatStored p
+        (Vector.ofFn fun r => Vector.ofFn fun c =>
+          (2 * (k : ℤ) ^ 2 + 3) * (((k : ℤ) + 1) * σ * S[r][c] - 2 * v r * v c) /
+            (2 * (k : ℤ) ^ 2 * ((k : ℤ) + 1) * σ))
+        (Vector.ofFn fun r =>
+          let t : ℤ := Nat.sqrt ((2 : ℤ) ^ p * (v r) ^ 2 / (((k : ℤ) + 1) ^ 2 * σ)).toNat
+          if v r < 0 then X[r] + t else X[r] - t) := by
+  intro v σ
+  have hk0 : 0 < k := Nat.pos_of_ne_zero fun hk => by subst hk; simp at hσ
+  have hvQ : (toRatStored p S X).toState.shape *ᵥ (fun j => (a j : ℚ)) =
+      fun r => (v r : ℚ) / 2 ^ p := by
+    ext r
+    simp only [toRatStored, StoredState.toState, mulVec, dotProduct, of_apply,
+      Fin.getElem_fin, Vector.getElem_ofFn, v, Int.cast_sum, Int.cast_mul, Finset.sum_div]
+    exact Finset.sum_congr rfl fun c _ => by ring
+  have hσQ : (fun j => (a j : ℚ)) ⬝ᵥ (fun r => (v r : ℚ) / 2 ^ p) = (σ : ℚ) / 2 ^ p := by
+    simp only [dotProduct, σ, Int.cast_sum, Int.cast_mul, Finset.sum_div, mul_div_assoc]
+  have hσR : (0 : ℚ) < σ := by exact_mod_cast hσ
+  have hkR : (0 : ℚ) < k := by exact_mod_cast hk0
+  have h2 : (0 : ℚ) < 2 ^ p := by positivity
+  have hD : (0 : ℤ) < 2 * (k : ℤ) ^ 2 * ((k : ℤ) + 1) * σ := by positivity
+  apply congrArg₂ StoredState.mk
+  · ext r hr c hc
+    simp only [step, shapeQ, Fin.getElem_fin, Vector.getElem_ofFn, map_apply, Rat.roundDown,
+      Fintype.card_fin, hvQ, hσQ]
+    rw [← Cslib.ForMathlib.Rat.floor_intCast_div_intCast _ hD.le]
+    congr 2
+    simp only [Matrix.smul_apply, Matrix.sub_apply, vecMulVec_apply, toRatStored,
+      StoredState.toState, of_apply, Fin.getElem_fin, Vector.getElem_ofFn, smul_eq_mul]
+    push_cast
+    field_simp
+  · ext r hr
+    simp only [step, centerQ, Fin.getElem_fin, Vector.getElem_ofFn, Fintype.card_fin, hvQ, hσQ]
+    simp only [toRatStored, StoredState.toState, Fin.getElem_fin, Vector.getElem_ofFn]
+    have hu : ((v ⟨r, hr⟩ : ℚ) / 2 ^ p / ((k : ℚ) + 1) < 0) ↔ v ⟨r, hr⟩ < 0 := by
+      rw [div_div, div_neg_iff]
+      refine ⟨?_, fun h => Or.inr ⟨by exact_mod_cast h, by positivity⟩⟩
+      rintro (⟨-, h⟩ | ⟨h, -⟩)
+      · exact absurd h (not_lt.2 (by positivity))
+      · exact_mod_cast h
+    have hfl : ⌊((v ⟨r, hr⟩ : ℚ) / 2 ^ p / ((k : ℚ) + 1)) ^ 2 * 4 ^ p / ((σ : ℚ) / 2 ^ p)⌋₊ =
+        ((2 : ℤ) ^ p * (v ⟨r, hr⟩) ^ 2 / (((k : ℤ) + 1) ^ 2 * σ)).toNat := by
+      have hq : ((v ⟨r, hr⟩ : ℚ) / 2 ^ p / ((k : ℚ) + 1)) ^ 2 * 4 ^ p / ((σ : ℚ) / 2 ^ p) =
+          (((2 : ℤ) ^ p * (v ⟨r, hr⟩) ^ 2 : ℤ) : ℚ) / ((((k : ℤ) + 1) ^ 2 * σ : ℤ) : ℚ) := by
+        rw [show (4 : ℚ) ^ p = 2 ^ p * 2 ^ p by rw [← mul_pow]; norm_num]
+        push_cast
+        field_simp
+      rw [hq, ← Int.floor_toNat, Cslib.ForMathlib.Rat.floor_intCast_div_intCast _ (by positivity)]
+    rw [hfl]
+    by_cases hv0 : v ⟨r, hr⟩ < 0
+    · simp only [hv0, hu.2 hv0, ↓reduceIte]
+      push_cast
+      ring
+    · simp only [hv0, mt hu.1 hv0, ↓reduceIte]
+      push_cast
+      ring
+
+private def ratGridStep (p : ℕ) (S : Vector (Vector ℤ k) k) (X : Vector ℤ k) (a : Fin k → ℤ) :
+    Vector (Vector ℤ k) k × Vector ℤ k :=
+  (Vector.ofFn fun r => Vector.ofFn fun c =>
+    ⌊shapeQ (toRatStored p S X).toState.shape (fun j => (a j : ℚ)) r c * 2 ^ p⌋,
+   Vector.ofFn fun r =>
+    let aQ : Fin k → ℚ := fun j => (a j : ℚ)
+    let u := ((toRatStored p S X).toState.shape *ᵥ aQ) r / ((k : ℚ) + 1)
+    let t : ℤ := Nat.sqrt ⌊u ^ 2 * 4 ^ p / (aQ ⬝ᵥ ((toRatStored p S X).toState.shape *ᵥ aQ))⌋₊
+    if u < 0 then X[r] + t else X[r] - t)
+
+private theorem toRatStored_ratGridStep (p : ℕ) (S : Vector (Vector ℤ k) k) (X : Vector ℤ k)
+    (a : Fin k → ℤ) :
+    toRatStored p (ratGridStep p S X a).1 (ratGridStep p S X a).2 =
+      StoredState.ofState (step p (toRatStored p S X).toState (fun j => (a j : ℚ))) := by
+  simp only [toRatStored, ratGridStep, StoredState.ofState, step, StoredState.mk.injEq]
+  refine ⟨by ext r hr c hc; simp [Rat.roundDown], ?_⟩
+  ext r hr
+  simp only [centerQ, Fin.getElem_fin, Vector.getElem_ofFn, Fintype.card_fin, StoredState.toState]
+  split_ifs
+  · push_cast
+    ring
+  · push_cast
+    ring
+
+private theorem searchFromImpl_eq (p : ℕ) (A : Matrix (Fin m) (Fin k) ℤ) (b : Fin m → ℚ)
+    (N : ℕ) (s : StoredState ℚ k) : searchFromImpl p A b N s = searchFrom p A b N s := by
+  induction N generalizing s with
+  | zero => rfl
+  | succ N' ih =>
+    rw [searchFromImpl]
+    split_ifs with hg
+    · dsimp only
+      set twoP : ℤ := ((1 <<< p : ℕ) : ℤ)
+      set S : Vector (Vector ℤ k) k :=
+        Vector.ofFn fun i => Vector.ofFn fun j => ratToGrid p twoP s.shape[i][j]
+      set X : Vector ℤ k := Vector.ofFn fun i => ratToGrid p twoP s.center[i]
+      have hs : toRatStored p S X = s := by
+        simp only [isGridState, Bool.and_eq_true, List.all_eq_true, List.mem_finRange,
+          forall_true_left] at hg
+        cases s with
+        | mk sh ce =>
+          simp only [toRatStored, StoredState.mk.injEq]
+          refine ⟨?_, ?_⟩
+          · ext r hr c hc
+            simpa [S, twoP, Vector.getElem_ofFn] using ratToGrid_eq (hg.1 ⟨r, hr⟩ ⟨c, hc⟩)
+          · ext r hr
+            simpa [X, twoP, Vector.getElem_ofFn] using ratToGrid_eq (hg.2 ⟨r, hr⟩)
+      set rowsA : Vector (Vector ℤ k) m := Vector.ofFn fun i => Vector.ofFn fun j => A i j
+      set bVec : Vector ℚ m := Vector.ofFn b
+      set bNum : Vector ℤ m := Vector.ofFn fun i => bVec[i].num * twoP
+      set bDen : Vector ℤ m := Vector.ofFn fun i => (bVec[i].den : ℤ)
+      refine (gridSearch_eq p (N' + 1) rowsA bNum bDen S X
+        (fun rem S' X' => searchFrom p A b rem (toRatStored p S' X'))
+        (fun rem S' X' => searchFrom p A b rem (toRatStored p S' X'))
+        (fun S' X' idx => ratGridStep p S' X' (A idx))
+        (fun _ _ _ => rfl)
+        (fun _ _ => rfl)
+        (fun rem S' X' => by
+          rw [searchFrom]
+          have hvEq : ((List.finRange m).find? fun idx =>
+              decide (bNum[idx] < bDen[idx] * ∑ j : Fin k, rowsA[idx][j] * X'[j])) =
+              violated A b (toRatStored p S' X').toState.center := by
+            simpa [bNum, bDen, bVec, rowsA, twoP, Fin.getElem_fin] using
+              violated_toRatStored p A b S' X'
+          rw [hvEq]
+          cases hv : violated A b (toRatStored p S' X').toState.center with
+          | none => simp [hv]
+          | some idx => simp [cut, hv, toRatStored_ratGridStep])
+        (fun S' X' idx hσ => by
+          have hσ' : (0 : ℤ) < ∑ r : Fin k, A idx r * ∑ c : Fin k, S'[r][c] * A idx c := by
+            simpa [rowsA, Fin.getElem_fin] using hσ
+          have heq := (toRatStored_ratGridStep p S' X' (A idx)).trans
+            (ratStep_toRatStored_eq p S' X' (A idx) hσ')
+          simpa [rowsA, Fin.getElem_fin] using toRatStored_injective heq)).trans ?_
+      rw [hs]
+    · rw [searchFrom]
+      dsimp only
+      cases hv : violated A b s.toState.center with
+      | none => simp
+      | some i =>
+        cases N' with
+        | zero => simp [searchFrom]
+        | succ N'' =>
+          simp only [Option.isNone_some, Bool.false_or, cut, hv]
+          exact ih _
+
+@[local csimp]
+private theorem searchFrom_eq_searchFromImpl : @searchFrom = @searchFromImpl := by
+  funext m k p A b N s
+  exact (searchFromImpl_eq p A b N s).symm
+
+-- Direct kernel-evaluation witnesses for `gridFastSqrt` and `searchFromImpl`.
+private example : gridFastSqrt (2 ^ 66 + 1) = 2 ^ 33 := by decide +kernel
+private example : gridFastSqrt (2 ^ 66 + 2 ^ 34) = 2 ^ 33 := by decide +kernel
+
+private example :
+    searchFromImpl 4 !![-1, 0] ![-1] 3 (StoredState.ofState (iterate 4 !![-1, 0] ![-1] 2 0)) =
+      true := by decide +kernel
+
+private example :
+    searchFromImpl 4 !![-1, 0] ![-1] 1 (StoredState.ofState (iterate 4 !![-1, 0] ![-1] 2 0)) =
+      false := by decide +kernel
+
+private example :
+    searchFromImpl 4 !![1, 0; -1, 0] ![-1, -1] 4
+      (StoredState.ofState (iterate 4 !![1, 0; -1, 0] ![-1, -1] 2 0)) = false := by decide +kernel
+
+private example :
+    searchFromImpl 4 !![0, 0] ![-1] 3 (StoredState.ofState (iterate 4 !![0, 0] ![-1] 2 0)) =
+      false := by decide +kernel
+
+private example :
+    searchFromImpl 4 !![-1, 0] ![-1 / 2] 3
+      (StoredState.ofState (iterate 4 !![-1, 0] ![-1 / 2] (4 / 3) 0)) = true := by decide +kernel
+
+private example :
+    searchFromImpl 4 !![-1, 0] ![-1 / 2] 2
+      (StoredState.ofState (iterate 4 !![-1, 0] ![-1 / 2] (4 / 3) 0)) = false := by decide +kernel
+
+private example :
+    gridSearch 4 3 #v[#v[-1, 0]] #v[-16] #v[1] #v[#v[64, 0], #v[0, 64]] #v[0, 0]
+      (fun _ _ _ => false) = true := by decide +kernel
+
+private example :
+    gridSearch 4 1 #v[#v[-1, 0]] #v[-16] #v[1] #v[#v[64, 0], #v[0, 64]] #v[0, 0]
+      (fun _ _ _ => false) = false := by decide +kernel
+
+private example :
+    gridSearch 4 3 #v[#v[0, 0]] #v[-16] #v[1] #v[#v[64, 0], #v[0, 64]] #v[0, 0]
+      (fun _ _ _ => false) = false := by decide +kernel
+
 /-- Whether one of the first `N` centers of the run solves `∑ j, A i j * x j ≤ b i`. -/
 @[expose] def search (p N : ℕ) (A : Matrix (Fin m) (Fin k) ℤ) (b : Fin m → ℚ) (R : ℚ) : Bool :=
   searchFrom p A b N (StoredState.ofState (iterate p A b R 0))

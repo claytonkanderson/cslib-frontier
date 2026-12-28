@@ -228,6 +228,60 @@ def intSearchFrom (p : ℕ) (A : Matrix (Fin m) (Fin k) ℤ) (β : Fin m → ℤ
     (intViolated p A β E c).isNone ||
       intSearchFrom p A β E N (StoredState.ofIntState (intStep p s.toIntState (intCut p A β E c)))
 
+private def intSearchFromImpl (p : ℕ) (A : Matrix (Fin m) (Fin k) ℤ) (β : Fin m → ℤ) (E : ℕ)
+    (N : ℕ) (s : StoredState ℤ k) : Bool :=
+  let twoP : ℤ := ((1 <<< p : ℕ) : ℤ)
+  let rowsA : Vector (Vector ℤ k) m := Vector.ofFn fun i => Vector.ofFn fun j => A i j
+  let bNum : Vector ℤ m := Vector.ofFn fun i => β i * twoP
+  let bDen : Vector ℤ m := Vector.replicate m (E : ℤ)
+  gridSearch p N rowsA bNum bDen s.shape s.center
+    (fun rem S' X' => intSearchFrom p A β E rem ⟨S', X'⟩)
+
+private theorem intSearchFromImpl_eq (p : ℕ) (A : Matrix (Fin m) (Fin k) ℤ) (β : Fin m → ℤ)
+    (E N : ℕ) (s : StoredState ℤ k) :
+    intSearchFromImpl p A β E N s = intSearchFrom p A β E N s := by
+  let twoP : ℤ := ((1 <<< p : ℕ) : ℤ)
+  have h2p : twoP = (2 : ℤ) ^ p := by
+    simp only [twoP, Nat.shiftLeft_eq]; push_cast; ring
+  let rowsA : Vector (Vector ℤ k) m := Vector.ofFn fun i => Vector.ofFn fun j => A i j
+  let bNum : Vector ℤ m := Vector.ofFn fun i => β i * twoP
+  let bDen : Vector ℤ m := Vector.replicate m (E : ℤ)
+  let stepState : Vector (Vector ℤ k) k → Vector ℤ k → Fin m →
+      Vector (Vector ℤ k) k × Vector ℤ k := fun S' X' idx =>
+    let st := StoredState.ofIntState (intStep p (StoredState.mk S' X').toIntState (A idx))
+    (st.shape, st.center)
+  have hviol : ∀ (S' : Vector (Vector ℤ k) k) (X' : Vector ℤ k),
+      ((List.finRange m).find? fun idx =>
+        decide (bNum[idx] < bDen[idx] * ∑ j : Fin k, rowsA[idx][j] * X'[j])) =
+      intViolated p A β E (StoredState.mk S' X').toIntState.center := by
+    intro S' X'
+    simp only [intViolated, bNum, bDen, rowsA, StoredState.toIntState, Fin.getElem_fin,
+      Vector.getElem_ofFn, Vector.getElem_replicate, Fin.eta, h2p]
+    congr 1
+  unfold intSearchFromImpl
+  exact gridSearch_eq p N rowsA bNum bDen s.shape s.center
+    (fun rem S' X' => intSearchFrom p A β E rem ⟨S', X'⟩)
+    (fun rem S' X' => intSearchFrom p A β E rem ⟨S', X'⟩)
+    stepState
+    (fun _ _ _ => rfl)
+    (fun _ _ => rfl)
+    (fun rem S' X' => by
+      rw [intSearchFrom]
+      dsimp only
+      rw [hviol S' X']
+      cases hv : intViolated p A β E (StoredState.mk S' X').toIntState.center with
+      | none => simp
+      | some idx => simp [intCut, hv, stepState])
+    (fun S' X' idx _ => by
+      simp only [stepState, StoredState.ofIntState, StoredState.toIntState, intStep, newEntry,
+        newCenter, mulVec, dotProduct, of_apply, Fintype.card_fin, rowsA, Fin.getElem_fin,
+        Vector.getElem_ofFn])
+
+@[local csimp]
+private theorem intSearchFrom_eq_intSearchFromImpl : @intSearchFrom = @intSearchFromImpl := by
+  funext m k p A β E N s
+  exact (intSearchFromImpl_eq p A β E N s).symm
+
 /-- Whether one of the first `N` centers of the run in fixed point solves the system. -/
 def intSearch (p N : ℕ) (A : Matrix (Fin m) (Fin k) ℤ) (β : Fin m → ℤ) (E R : ℕ) : Bool :=
   intSearchFrom p A β E N (StoredState.ofIntState (intIterate p A β E R 0))
