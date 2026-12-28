@@ -108,21 +108,15 @@ def addressSpaceEncodeWords {U : ℕ} : Dynamic.Op U → List ℕ
 def addressSpaceEncode (w : ℕ) {U : ℕ} (o : Dynamic.Op U) : WordRAM.AddressSpace :=
   WordRAM.AddressSpace.ofList w (addressSpaceEncodeWords o)
 
-/-- Two-word `.output` address space decoder for `Dynamic.Op U`: decodes `(0, 0)` as `some none`
-and `(1, val)` as `some (some val)` on `.query`, decodes `(0, 0)` as `some ()` on `.insert` /
-`.delete`, and returns `none` on missing words, non-boolean tags `≥ 2`, nonzero payloads with
-tag `0`, or tag `1` on `.insert` / `.delete`. -/
+/-- Two-word `.output` address space decoder for `Dynamic.Op U`, reading words `0` and `1` via
+`read?` and delegating the strict operation-specific acceptance table to `decodeOutputWords`
+(returning `none` on missing words, non-boolean tags `≥ 2`, nonzero payloads with tag `0`, or
+tag `1` on `.insert` / `.delete`). -/
 @[expose]
-def addressSpaceDecode {U : ℕ} : (o : Dynamic.Op U) → WordRAM.AddressSpace → Option o.Result
-  | .query _, out =>
-    match out.read? 0, out.read? 1 with
-    | some 0, some 0 => some none
-    | some 1, some val => some (some val)
-    | _, _ => none
-  | .insert _ _, out | .delete _, out =>
-    match out.read? 0, out.read? 1 with
-    | some 0, some 0 => some ()
-    | _, _ => none
+def addressSpaceDecode {U : ℕ} (o : Dynamic.Op U) (out : WordRAM.AddressSpace) : Option o.Result :=
+  match out.read? 0, out.read? 1 with
+  | some tag, some val => decodeOutputWords o tag val
+  | _, _ => none
 
 /-- Entry argument-agreement predicate on `Fin rResize` (`mTag`, `mArgU`, and on `.insert`,
 `mArgV`). -/
@@ -1352,7 +1346,9 @@ private theorem clearOut_decode {U : ℕ} (o : Dynamic.Op U) (z : SData rResize)
     (hr : match o, r with | .query _, r => r = none | _, _ => True := by trivial) :
     resizableDecode o (clearOut z).regs = some r := by
   cases o <;> try subst hr
-  all_goals simp [clearOut, resizableDecode, decode, AddressSpace.Data.set_regs, mReg_inj]
+  all_goals
+    simp [clearOut, resizableDecode, decode, decodeOutputWords, AddressSpace.Data.set_regs,
+      mReg_inj]
 
 /-- Append `clearOutCode` after any subprogram certified up to output decoding at budget `k + 2`. -/
 private theorem StepCert.seq_clearOut {U V w base k : ℕ} {st : EpochState U} {ls : LatentSeed U}
@@ -1633,10 +1629,7 @@ private noncomputable def outStoreOf (w : ℕ) (inp : WordRAM.AddressSpace) (y :
 private theorem addressSpaceDecode_outBankOf {U : ℕ} (w : ℕ) (o : Dynamic.Op U)
     (y : SData rResize) :
     addressSpaceDecode o (outBankOf w y) = resizableDecode o y.regs := by
-  cases o <;>
-    rcases h0 : y.regs mOutTag with _ | _ | _ <;> rcases h1 : y.regs mOutVal with _ | _ <;>
-    simp [addressSpaceDecode, outBankOf, WordRAM.AddressSpace.read?, resizableDecode, decode,
-      h0, h1]
+  simp [addressSpaceDecode, outBankOf, WordRAM.AddressSpace.read?, resizableDecode, decode]
 
 private theorem peakSeq {w n₁ n₂ : ℕ}
     {c₁ c₂ : AddressSpace.Code (ThreeAddressSpaceSig (.readWrite .full)) .exact rResize}

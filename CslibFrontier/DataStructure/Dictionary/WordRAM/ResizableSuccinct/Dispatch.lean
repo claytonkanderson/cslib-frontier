@@ -51,8 +51,9 @@ compiles it to a parameter-free `SCode rEpoch` program via `realize`:
   `rArgU`, `rArgV`, `rOutTag`, `rOutVal`, `inEpochFactor` (with interface lemmas `le_rEpoch`,
   `eReg_inj`, `val_eReg`, `eReg_ne`, `one_le_inEpochFactor`, `factor_wItemWords_le`):
   parameter-free register budget, ABI registers, and exchange factor.
-* `Cslib.DataStructure.Dictionary.WordRAM.ResizableSuccinct.encode`, `argMatch`, `decode`
-  (with interface lemma `argMatch_encode`): ABI register conventions for `Dynamic.Op U`.
+* `Cslib.DataStructure.Dictionary.WordRAM.ResizableSuccinct.encode`, `argMatch`,
+  `decodeOutputWords`, `decode` (with interface lemma `argMatch_encode`): ABI register and
+  strict two-word output conventions for `Dynamic.Op U`.
 * `Cslib.DataStructure.Dictionary.WordRAM.ResizableSuccinct.inEpochPotential`,
   `inEpochBaseCharge`, `inEpochCharge`: potential and parameter-free $O(1)$ charge definitions.
 * `Cslib.DataStructure.Dictionary.WordRAM.ResizableSuccinct.inEpochOpCode`: unified parameter-free
@@ -653,20 +654,22 @@ noncomputable def argMatch {U : ℕ} (base : ℕ) : Dynamic.Op U → (Fin rEpoch
   | .insert u v, regs => regs rBase = base ∧ regs rTag = 1 ∧ regs rArgU = u.val ∧ regs rArgV = v
   | .delete u, regs => regs rBase = base ∧ regs rTag = 2 ∧ regs rArgU = u.val
 
-/-- Output decoder reading `Option ℕ` from `(rOutTag, rOutVal)` for `.query` (`(0, 0)` for `none`,
-`(1, val)` for `some val`, rejecting non-boolean tags `≥ 2` and malformed `(0, nonZero)`) and `()`
-from `(0, 0)` for `.insert` / `.delete` (rejecting any non-`(0, 0)` output bank). -/
+/-- Strict two-word output decoder for `Dynamic.Op U`: decodes `(0, 0)` as `some none` and
+`(1, val)` as `some (some val)` on `.query`, decodes `(0, 0)` as `some ()` on `.insert` /
+`.delete`, and returns `none` on non-boolean tags `≥ 2`, malformed `(0, nonZero)` pairs, or
+tag `1` on `.insert` / `.delete`. -/
 @[expose]
-noncomputable def decode {U : ℕ} : (o : Dynamic.Op U) → (Fin rEpoch → ℕ) → Option o.Result
-  | .query _, regs =>
-    match regs rOutTag, regs rOutVal with
-    | 0, 0 => some none
-    | 1, val => some (some val)
-    | _, _ => none
-  | .insert _ _, regs | .delete _, regs =>
-    match regs rOutTag, regs rOutVal with
-    | 0, 0 => some ()
-    | _, _ => none
+def decodeOutputWords {U : ℕ} : (o : Dynamic.Op U) → ℕ → ℕ → Option o.Result
+  | .query _, 0, 0 => some none
+  | .query _, 1, val => some (some val)
+  | .query _, _, _ => none
+  | .insert _ _, 0, 0 | .delete _, 0, 0 => some ()
+  | .insert _ _, _, _ | .delete _, _, _ => none
+
+/-- Output decoder reading `o.Result` from `(rOutTag, rOutVal)` via `decodeOutputWords`. -/
+@[expose]
+noncomputable def decode {U : ℕ} (o : Dynamic.Op U) (regs : Fin rEpoch → ℕ) : Option o.Result :=
+  decodeOutputWords o (regs rOutTag) (regs rOutVal)
 
 /-- `encode base o` satisfies `argMatch base o` for every epoch base `base` and operation `o`. -/
 theorem argMatch_encode {U : ℕ} (base : ℕ) (o : Dynamic.Op U) :
