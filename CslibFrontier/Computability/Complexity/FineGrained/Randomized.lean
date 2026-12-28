@@ -556,7 +556,9 @@ theorem SolvesPromiseInExpTime.solvesWithErrorInExpTime {Q : PromiseProblem α} 
     SolvesWithErrorInExpTime Q enc E μ δ :=
   ((solvesWithErrorInExpTime_deterministic_iff hδ).mpr h).mono_error (ErrorModel.deterministic_le E)
 
-private theorem exists_reducedSeedClock {γ : Type} {encOut : γ ↪ List Bool}
+/-- Compose a seeded computation with deterministic preprocessing, including the cost of
+writing the reduced input and carrying the seed to the original computation. -/
+theorem exists_reducedSeedClock {γ : Type} {encOut : γ ↪ List Bool}
     {r : α → β} {P XTime : α → ℝ} {YTime : β → ℝ} {e k : ℕ} {C : ℝ}
     {ℓ Tℓ Sℓ : β → ℕ} {V : β × List Bool → γ} {Tv Sv : β × List Bool → ℕ}
     (hr : ComputableInTimeO r enc encB P)

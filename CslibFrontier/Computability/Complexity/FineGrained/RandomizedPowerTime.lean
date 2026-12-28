@@ -479,7 +479,9 @@ theorem solvesWithErrorInPowerExpTime_deterministic_iff {A : Set α} :
   · rintro ⟨C, e, h⟩
     exact ⟨C, max e 1, (hbridge C e).mpr (h.mono 1 (hpad C e) (hnonneg C e))⟩
 
-private theorem exists_powerReductionEnvelope {β : Type} {encB : β ↪ List Bool}
+/-- Bound the composed exponential factor and the encoding overhead of a reduction by a
+single power-exponential clock on the source input. -/
+theorem exists_powerReductionEnvelope {β : Type} {encB : β ↪ List Bool}
     {μB : β → ℕ} {r : α → β} {q b : ℝ} (hr : ComputableInPowerExpTime r enc encB μ q)
     {K D e : ℕ} (hsize : ∀ a, (μB (r a) + 1 : ℝ) ≤ (K + 1 : ℝ) * (μ a + 1 : ℝ) ^ b)
     (hp : 0 ≤ p) :
