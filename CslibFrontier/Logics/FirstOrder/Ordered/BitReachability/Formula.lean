@@ -9,10 +9,11 @@ module
 
 public import CslibFrontier.Logics.FirstOrder.Operator.DeterministicTransitiveClosure
 public import CslibFrontier.Logics.FirstOrder.Operator.TransitiveClosure.Positive
+public import CslibFrontier.Logics.FirstOrder.Operator.LeastFixedPoint.Reachability
 import CslibFrontier.Logics.FirstOrder.Ordered.BitReachability
 
 /-!
-# Testing bits with a single positive closure over successor
+# Testing bits over successor by transitive closure or a least fixed point
 
 A first-order successor formula suffices to read either value of an indexed bit. The test
 defines zero by absence of a predecessor and one by being its successor. Its sole closure
@@ -27,6 +28,7 @@ has width three and works unchanged under ordinary and deterministic interpretat
 
 * `positive_formula`: the closure occurs positively for either requested answer.
 * `realize_formula_tc`, `realize_formula_dtc`: the test reads the requested bit on `Fin n`.
+* `realize_fixedBit` performs the same test by a checked ternary least fixed point.
 
 ## References
 
@@ -174,5 +176,46 @@ theorem realize_formula_dtc (x i : L.Term α) (b : Bool) (ρ : Operator.RelEnv �
   simp only [formula, Operator.Formula.realize_exs, Operator.Formula.realize_conj,
     Operator.Formula.realize_ofFO, DTC.realize_tc_pair, TC.realize_tc_pair, realize_edge hs,
     DTC.deterministicReduct_eq_self rightUnique_step]
+
+
+/-- Either bit value by one checked ternary fixed point, using only successor. -/
+noncomputable def fixedBit (S : L.Formula (Fin 2)) (x i : L.Term α) (b : Bool) :
+    LFP.Formula L Γ α :=
+  let start : Fin 3 → L.Term (α ⊕ Fin 1) :=
+    ![x.relabel Sum.inl, i.relabel Sum.inl, .var (.inr 0)]
+  let terminal : L.Formula ((α ⊕ Fin 1) ⊕ Fin 3) := answer S b (.inr 1) (.inr 0)
+  ⟨.exs 1 (.conj (.ofFO (noPred S (.inr 0))) (LFP.reach (edge S) terminal start).val),
+    by simp only [Operator.Formula.wellFormed_exs, Operator.Formula.wellFormed,
+         (LFP.reach (Γ := Γ) (edge S) terminal start).property, Bool.and_self]⟩
+
+omit hs in
+private theorem realize_fixedBit_path (x i : Fin n) (b : Bool) :
+    (∃ z : Fin 1 → Fin n, (z 0).val < 1 ∧
+      ∃ y : Fin 3 → Fin n, ((y 1).val = 0 ∧ (y 0).val = b.toNat) ∧
+        ReflTransGen Step ![x, i, z 0] y) ↔ x.val.testBit i.val = b := by
+  rw [← bit_test]
+  constructor
+  · rintro ⟨z, hz, y, ⟨h₀, ha⟩, hp⟩
+    have he : y = ![y 0, z 0, y 2] := by
+      funext j
+      match j with
+      | 0 | 2 => rfl
+      | 1 => exact Fin.ext (h₀.trans (Nat.lt_one_iff.mp hz).symm)
+    exact ⟨![z 0, y 0, y 2], ⟨Nat.lt_one_iff.mp hz, ha⟩, he ▸ hp⟩
+  · rintro ⟨w, ⟨hz, ha⟩, hp⟩
+    exact ⟨fun _ => w 0, Nat.lt_one_iff.mpr hz, ![w 1, w 0, w 2], ⟨hz, ha⟩, hp⟩
+
+/-- The checked fixed-point formula tests exactly the requested bit. -/
+theorem realize_fixedBit (x i : L.Term α) (b : Bool) (ρ : Operator.RelEnv Γ (Fin n))
+    (v : α → Fin n) :
+    (fixedBit S x i b).Realize ρ v ↔ (x.realize v).val.testBit (i.realize v).val = b := by
+  simp only [fixedBit, LFP.Formula.Realize, Operator.Formula.realize_exs,
+    Operator.Formula.realize_conj, Operator.Formula.realize_ofFO, realize_noPred hs,
+    Sum.elim_inr]
+  refine Iff.trans (exists_congr fun z => and_congr_right fun _ => ?_)
+    (realize_fixedBit_path _ _ _)
+  change (LFP.reach _ _ _).Realize ρ (Sum.elim v z) ↔ _
+  simp only [LFP.realize_reach, realize_answer hs, realize_edge hs, realize_triple,
+    Term.realize_relabel, Term.realize_var, Sum.elim_comp_inl, Sum.elim_inr]
 
 end Cslib.Logic.FO.Ordered.BitReachability
