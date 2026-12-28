@@ -19,8 +19,9 @@ register_result "deletion-channel-all-schemata-p-channel" where
   topic := "formal languages"
   sources := [
     { paper := JurgensenKonstantinidis1997,
-      theorem := "Theorem 4.1 (citing [59]): every SID channel is a P-channel; condition 𝒫₁",
-      locator := "Section 3, pp. 517, 519, 523; Section 4, pp. 534–535" }
+      theorem := "Theorem 4.1 (citing [59]): every SID channel is a P-channel; condition 𝒫₁ and \
+        Definition 3.3",
+      locator := "Section 2, pp. 517, 519; Section 3, pp. 523–524; Section 4, pp. 534–535" }
   ]
   theorems := [
     Cslib.Language.FullChannel.isPChannel_deletion,
