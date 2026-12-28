@@ -15,22 +15,24 @@ import CslibFrontier.Computability.Languages.Code.ChannelSynchronizationAnySchem
 
 register_result "channel-all-schemata-synchronization" where
   title := "Uniformly synchronous codes and synchronizing pairs on channels over all word \
-    schemata (Definitions 4.2, 4.3), and Theorem 4.3 for η = ≤−ω and η = ≤ζ"
+    schemata (Definitions 4.2, 4.3), Theorem 4.3 for η = ≤−ω, and partial cases of Theorem 4.3 \
+    for η = ≤ζ"
   topic := "formal languages"
   sources := [
     { paper := JurgensenKonstantinidis1997,
-      theorem := "Definitions 4.2, 4.3 (η = ω, −ω, ζ, ≤−ω, ≤ζ) and Theorem 4.3 (η = ≤−ω, ≤ζ)",
+      theorem := "Definitions 4.2, 4.3 (η = ω, −ω, ζ, ≤−ω, ≤ζ) and Theorem 4.3 (η = ≤−ω; \
+        η = ≤ζ: (b) ⇒ (a), and (a) ⇒ (b) for stationary length-preserving channels)",
       locator := "Section 2, pp. 516–518 (concatenation); Section 3, p. 523 (Definition 3.2, \
         𝒫₁, 𝒫₃) and p. 525 (η-messages); Section 4, pp. 535–537" }
   ]
   theorems := [
     Cslib.Language.FullChannel.exists_isUniformlySynchronousLeNegOmega_iff,
-    Cslib.Language.FullChannel.IsUniformlySynchronousOn.hasSynchronizingPairsOn,
     Cslib.Language.FullChannel.HasSynchronizingPairsOn.isUniformlySynchronousOn,
     Cslib.Language.FullChannel.HasSynchronizingPairsLeZeta.isUniformlySynchronousLeZeta,
     Cslib.Language.FullChannel.exists_isUniformlySynchronousLeZeta_iff
   ]
   corollaries := [
+    Cslib.Language.FullChannel.IsUniformlySynchronousOn.hasSynchronizingPairsOn,
     Cslib.Language.FullChannel.IsUniformlySynchronousLeNegOmega.hasSynchronizingPairsLeNegOmega,
     Cslib.Language.FullChannel.HasSynchronizingPairsLeNegOmega.isUniformlySynchronousLeNegOmega,
     Cslib.Language.FullChannel.IsUniformlySynchronousLeZeta.hasSynchronizingPairsLeZeta,

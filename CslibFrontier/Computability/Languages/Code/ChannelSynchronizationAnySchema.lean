@@ -583,9 +583,10 @@ private theorem IsUniformlySynchronousOn.steps {U V M : Set (AnySchema α)}
   exact ⟨hMreg _ ht₁U _ hr₂V _ _ hz, IsAdmissibleFor₃.append (hU hu) (hU ht₁U) (hV hv) (hV hr₂V)
     (hreg u hu v hv t₁ ht₁U r₂ hr₂V x y _ _ hy hA₁) hA₂ hA₃⟩
 
-/-- **[JurgensenKonstantinidis1997, Theorem 4.3]**, (a) ⇒ (b), for contexts `U`, `V` with
-`IsContextPair U V`, the regrouping step `FullChannel.RegroupsRight` and messages `M` that
-contain the finite messages and are closed under that regrouping: if `K` is uniformly
+/-- The generic form of the argument for (a) ⇒ (b) of [JurgensenKonstantinidis1997,
+Theorem 4.3]; it assumes the regrouping step of the source's proof (`FullChannel.RegroupsRight`)
+as a hypothesis. For contexts `U`, `V` with `IsContextPair U V` and messages `M` that contain
+the finite messages and are closed under that regrouping: if `K` is uniformly
 synchronous with delay `n`, then every pair `(x, y)` with `(x)(y)` `γ`-admissible for
 `(w₁)(w₂)`, `w₁, w₂ ∈ S(Kⁿ)`, is synchronizing. The source assumes a P-channel and a correcting
 code; the proof, which follows the source's, uses only that messages in `M` that are not
@@ -918,7 +919,9 @@ with `𝒫₀` whose outputs on finite words have the length of the input: if `K
 `(w₁)(w₂)`, `w₁, w₂ ∈ S(Kⁿ)`, is `(γ, ≤ζ)`-synchronizing. The source assumes a P-channel and a
 `(γ, ≤ζ)`-correcting code; this version replaces the P-channel by the three conditions on `γ`,
 which make the source's regrouping valid for bi-infinite words (`regroupsRight_leZeta`), and uses
-of the code only that different messages in `S(K^{≤ζ})` have disjoint output sets up to `∼`. -/
+of the code only that different messages in `S(K^{≤ζ})` have disjoint output sets up to `∼`.
+A P-channel need not preserve the lengths of finite words (insertion and deletion channels do
+not), so this is a restricted case of the source's statement. -/
 theorem IsUniformlySynchronousLeZeta.hasSynchronizingPairsLeZeta [Inhabited α]
     (hst : γ.IsStationary) (h₀ : γ.PreservesFiniteness)
     (hlen : ∀ a b : List α, ofSchema (.fin a) ∈ γ.outputs (ofSchema (.fin b)) →
@@ -933,7 +936,8 @@ theorem IsUniformlySynchronousLeZeta.hasSynchronizingPairsLeZeta [Inhabited α]
 /-- **[JurgensenKonstantinidis1997, Theorem 4.3]**, `η = ≤ζ`, for stationary channels with `𝒫₀`,
 `𝒫₁` (of the part on `𝓘(X^{≤ω})`) and `𝒫₃` whose outputs on finite words have the length of
 the input, and codes with `[] ∉ K` whose different messages in `S(K^{≤ζ})` have disjoint output
-sets up to `∼`. -/
+sets up to `∼`. The length condition is not implied by a P-channel (it rules out insertion and
+deletion channels), so this is a restricted case of the source's statement. -/
 theorem exists_isUniformlySynchronousLeZeta_iff [Inhabited α] (hst : γ.IsStationary)
     (h₀ : γ.PreservesFiniteness) (h₁ : γ.toChannel.HasAdmissibleFactorizations)
     (h₃ : γ.EmptyToEmpty)
