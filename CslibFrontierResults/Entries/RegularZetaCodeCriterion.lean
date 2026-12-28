@@ -27,7 +27,7 @@ register_result "regular-zeta-code-criterion" where
     Cslib.Language.exists_isZetaCode_hasDisjointCycle
   ]
   corollaries := [
-    Cslib.Language.hasDisjointCycle_of_offset
+    Cslib.Language.exists_isZetaCode_of_not_hasDisjointCycle
   ]
   review := .recorded
   scope := "Original sufficient condition, not the full decision procedure; the source gives only \
@@ -41,10 +41,15 @@ register_result "regular-zeta-code-criterion" where
     (regular-omega-code-decidability and instDecidableHasDisjointCycle). The proof uses that two \
     ζ-factorizations over an ω-code and (−ω)-code with a common cut are equivalent, so two \
     non-equivalent ones have disjoint cuts, and pigeonhole gives the cycle \
-    (hasDisjointCycle_of_offset). The ω and (−ω) conditions alone do not suffice: {01, 10} \
-    (Example 3.1(2), p. 525; exists_isBiprefix_not_isZetaCode in omega-codes). The condition is \
-    not necessary: {00} is a ζ-code whose automaton has a disjoint cycle, from the factorizations \
-    of ⋯000⋯ cut at even and at odd positions, which are shifts of each other. Not formalized: \
-    the exact decision procedure, which would need a test that some disjoint cycle gives \
-    factorizations that are not shifts of each other, and the construction of bi-infinite \
-    factorizations from a cycle."
+    (hasDisjointCycle_of_offset). The condition applies to the automaton of {a} over a one-letter \
+    alphabet (decide +kernel). The ω and (−ω) conditions alone do not suffice: {01, 10} (Example \
+    3.1(2), p. 525; exists_isBiprefix_not_isZetaCode in omega-codes). The condition is not \
+    necessary: {00} is a ζ-code whose automaton has a disjoint cycle, from the factorizations of \
+    ⋯000⋯ cut at even and at odd positions, which are shifts of each other. Not formalized: the \
+    exact decision procedure. Obstruction (argued in the module docstring, not formalized): no \
+    criterion that inspects only cycles (periodic witnesses) can be exact, because K₃ = {00, 11, \
+    10} is uniform, hence an ω-code and a (−ω)-code, and is not a ζ-code (⋯111000⋯ cut at even \
+    and at odd positions, a non-periodic word), while every periodic bi-infinite word has only \
+    equivalent factorizations over K₃ (disjoint parity cuts exclude the factor 01, so the word is \
+    constant). An exact procedure would need two-sided witnesses (a loop, a path, a second loop), \
+    which are not treated here."

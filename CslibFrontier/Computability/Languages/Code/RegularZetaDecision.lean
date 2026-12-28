@@ -46,17 +46,37 @@ This is a reachability question in a finite automaton, hence decidable.
   cycle.
 * `Cslib.Language.isZetaCode_accepts_of_not_hasDisjointCycle`: an ω-code and `(−ω)`-code accepted
   by `M` without a disjoint cycle is a ζ-code.
+* `Cslib.Language.exists_isZetaCode_of_not_hasDisjointCycle`: the condition applies to the
+  automaton of `{a}` over a one-letter alphabet (checked by `decide +kernel`).
 * `Cslib.Language.exists_isZetaCode_hasDisjointCycle`: the condition is not necessary; `{00}` is
   a ζ-code whose automaton has a disjoint cycle.
 
 ## Not formalized: the full decision procedure for `η = ζ`
 
-A disjoint cycle gives two factorizations of a periodic bi-infinite word whose cuts are disjoint
-in this alignment. For `{00}` these are `⋯(00)(00)⋯` cut at even and at odd positions, which are
-shifts of each other, so `{00}` is still a ζ-code. Deciding `ζ` exactly would additionally need a
-test that some disjoint cycle gives factorizations that are not shifts of each other, and the
-converse construction of bi-infinite factorizations from a cycle. The source's procedure for `ζ`
-is in a paper not consulted here.
+A disjoint cycle reading `u` gives two factorizations of the periodic bi-infinite word `u^ζ` with
+disjoint cuts. They can be shifts of each other: for `{00}` these are `⋯(00)(00)⋯` cut at even
+and at odd positions, so `{00}` is still a ζ-code.
+
+**Obstruction to a criterion that uses only cycles.** No refinement that only inspects cycles,
+that is, periodic witnesses `u^ζ` with `|u|`-periodic cuts, can be exact. `K₃ = {00, 11, 10}` is
+uniform, hence an ω-code and a `(−ω)`-code (Example 3.1(2), p. 525), and it is not a ζ-code. The
+word `⋯111000⋯` (with `1` before position `0` and `0` from position `0` on) has the factorization
+cut at the even positions and the one cut at the odd positions, which uses `10` in the middle.
+The word is not periodic, so the two factorizations are not shifts of each other. But every
+factorization over `K₃` cuts at one parity class. So two factorizations of the same word with
+disjoint cuts make every factor of length two lie in `K₃`, which excludes `01`. A periodic word
+without the factor `01` is constant, and on a constant word the two parities are shifts of each
+other. Hence every periodic bi-infinite word, in particular every disjoint cycle, has only
+equivalent factorizations over `K₃`. So non-ζ-ness is not always witnessed by a periodic word,
+and a route that bounds and enumerates cycles cannot decide `ζ`.
+
+A plausible exact witness shape is two-sided: a disjoint loop `u_L` at a state `s_L`, a path `w`
+from `s_L` to a state `s_R`, and a disjoint loop `u_R` at `s_R`. These give the bi-infinite word
+`⋯u_L u_L w u_R u_R⋯`, with two factorizations whose cuts are disjoint. Such factorizations are
+non-equivalent whenever that word is not periodic. On `K₃`, `u_L = 11`, `w = 10` and `u_R = 00`.
+Showing that some such witness always exists, bounding it, and building the bi-infinite
+factorizations from it are not done here. The source's procedure for `ζ` is in a paper not
+consulted here.
 
 ## References
 
@@ -303,6 +323,56 @@ theorem isZetaCode_accepts_of_not_hasDisjointCycle [Inhabited α] [Finite σ]
     congr 1
     push_cast
     omega
+
+/-! ### The condition applies -/
+
+/-- An automaton for `{a}` over the one-letter alphabet `Unit`. -/
+private def singleDFA : DFA Unit (Fin 3) where
+  step p _ := if p = 0 then 1 else 2
+  start := 0
+  accept := {p | p = 1}
+
+private instance : DecidablePred (· ∈ singleDFA.accept) :=
+  fun p => inferInstanceAs (Decidable (p = 1))
+
+private theorem mem_accepts_singleDFA (w : List Unit) : w ∈ singleDFA.accepts ↔ w = [()] := by
+  have h2 : ∀ w, singleDFA.evalFrom 2 w = 2 := fun w => by
+    induction w with
+    | nil => rfl
+    | cons a w ih => rw [DFA.evalFrom_cons]; exact ih
+  change singleDFA.evalFrom 0 w = 1 ↔ _
+  rcases w with _ | ⟨a, _ | ⟨b, w⟩⟩
+  · decide
+  · cases a
+    decide
+  · rw [DFA.evalFrom_cons, DFA.evalFrom_cons, show singleDFA.step (singleDFA.step 0 a) b = 2 from
+      rfl, h2]
+    simp
+
+/-- **The condition applies** (original). The automaton of `{a}` over a one-letter alphabet
+accepts an ω-code and a `(−ω)`-code and has no disjoint cycle (checked by `decide +kernel`), so
+`isZetaCode_accepts_of_not_hasDisjointCycle` shows that its language is a ζ-code. -/
+theorem exists_isZetaCode_of_not_hasDisjointCycle :
+    ∃ (M : DFA Unit (Fin 3)) (_ : DecidablePred (· ∈ M.accept)),
+      IsOmegaCode (M.accepts : Set (List Unit)) ∧ IsNegOmegaCode (M.accepts : Set (List Unit)) ∧
+        ¬HasDisjointCycle M ∧ IsZetaCode (M.accepts : Set (List Unit)) := by
+  have hω : IsOmegaCode (singleDFA.accepts : Set (List Unit)) :=
+    ⟨fun h => by simpa using (mem_accepts_singleDFA []).mp h, fun ls ls' h h' _ =>
+      ωSequence.ext fun k => by
+        rw [(mem_accepts_singleDFA _).mp (h k), (mem_accepts_singleDFA _).mp (h' k)]⟩
+  have hnω : IsNegOmegaCode (singleDFA.accepts : Set (List Unit)) := by
+    have : Language.reverse singleDFA.accepts = singleDFA.accepts := by
+      ext w
+      rw [Language.mem_reverse, mem_accepts_singleDFA, mem_accepts_singleDFA]
+      constructor <;> intro h
+      · simpa using congrArg List.reverse h
+      · simp [h]
+    unfold IsNegOmegaCode
+    rw [this]
+    exact hω
+  have hc : ¬HasDisjointCycle singleDFA := by decide +kernel
+  exact ⟨singleDFA, inferInstance, hω, hnω, hc,
+    isZetaCode_accepts_of_not_hasDisjointCycle singleDFA hω hnω hc⟩
 
 /-! ### The condition is not necessary -/
 
