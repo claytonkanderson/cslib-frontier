@@ -208,6 +208,6 @@ theorem DecidableInPowerExpTime.of_polyTime_linear_reduction {f : α → β} {p 
     (h : DecidableInPowerExpTime B encB μB p) :
     DecidableInPowerExpTime A encA μA p := by
   simpa only [one_mul] using h.of_polyTime_reduction hf hmem (K := K) (b := 1)
-    (fun a => (Real.rpow_one _).symm ▸ by cast_nlinarith [hsize a]) zero_le_one hp
+    (fun a => add_one_le_mul_rpow_one_of_le_mul_add (hsize a)) zero_le_one hp
 
 end Cslib.Complexity

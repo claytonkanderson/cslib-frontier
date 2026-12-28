@@ -592,9 +592,7 @@ theorem SolvesWithErrorInPowerExpTime.of_polyTime_linear_promiseReduction
     (hB : SolvesWithErrorInPowerExpTime B encB E μB p) :
     SolvesWithErrorInPowerExpTime A enc E μ p := by
   simpa only [one_mul] using hB.of_polyTime_promiseReduction hr hyes hno (K := K) (b := 1)
-    (fun a => by
-      rw [Real.rpow_one]
-      exact_mod_cast (show μB (r a) + 1 ≤ (K + 1) * (μ a + 1) by nlinarith [hsize a]))
+    (fun a => add_one_le_mul_rpow_one_of_le_mul_add (hsize a))
     zero_le_one hp
 
 /-- Along a polynomial-time many-one reduction with linear parameter bound

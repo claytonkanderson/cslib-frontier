@@ -103,8 +103,9 @@ theorem ApproximatesSetCoverInPowerExpTime.solves_gap {ρ r p : ℝ} {E : ErrorM
     rw [div_mul_eq_mul_div, le_div_iff₀ (Nat.cast_pos.mpr hb), ← Nat.cast_le (α := ℝ)]
     push_cast
     rw [mul_comm (b : ℝ)]
-  have hsearch := SearchesWithErrorInPowerExpTime.of_polyTime_preprocessing
-    (encSetCover_system_polyTime ComputableInPolyTime.id') (fun _ => rfl) hp h
+  have hsearch := SearchesWithErrorInPowerExpTime.of_polyTime_linear_preprocessing
+    (μ := fun x : SetCoverInstance => x.system.sets.length)
+    (encSetCover_system_polyTime ComputableInPolyTime.id') (K := 1) (fun _ => by simp) hp h
   refine hsearch.solvesWithError (Q := GapSetCover r) (fun _ hx => (mem_yes_GapSetCoverFn.1 hx).1)
     htest ?_ ?_
   · intro x hx I hI

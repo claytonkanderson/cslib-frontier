@@ -23,8 +23,8 @@ test of that output and the original input can turn the algorithm into a promise
 
 ## Main results
 
-* `Cslib.Complexity.SearchesWithErrorInPowerExpTime.of_polyTime_preprocessing`:
-  compose a search algorithm with a polynomial-time input map that preserves the parameter.
+* `Cslib.Complexity.SearchesWithErrorInPowerExpTime.of_polyTime_linear_preprocessing`:
+  compose a search algorithm with a polynomial-time input map with linear parameter growth.
 * `Cslib.Complexity.SearchesWithErrorInPowerExpTime.solvesWithError`: decide a promise when
   successful search outputs pass the test on yes-instances and all outputs fail on no-instances.
 -/
@@ -52,21 +52,21 @@ input length. The time bound holds even outside `D`. -/
       c * ((2 : ℝ) ^ (C * (μ a + 1 : ℝ) ^ p) * ((enc a).length + 1) ^ e) + c) ∧
     ∀ a ∈ D, (acceptCount (fun x => decide (¬R x.1 (V x))) a (ℓ a) : ℝ) ≤ ε * 2 ^ ℓ a
 
-/-- Polynomial-time preprocessing that preserves the parameter preserves the exponent power
+/-- Polynomial-time preprocessing with a linear parameter bound preserves the exponent power
 and the seed error. The output is tested against the search relation of the reduced input. -/
-theorem SearchesWithErrorInPowerExpTime.of_polyTime_preprocessing {γ : Type}
+theorem SearchesWithErrorInPowerExpTime.of_polyTime_linear_preprocessing {γ : Type}
     {encB : γ ↪ List Bool} {μB : γ → ℕ} {r : α → γ} {D : Set γ} {R : γ → β → Prop}
-    {ε : ℝ} (hr : ComputableInPolyTime r enc encB) (hμ : ∀ a, μB (r a) = μ a)
+    {ε : ℝ} (hr : ComputableInPolyTime r enc encB) {K : ℕ}
+    (hμ : ∀ a, μB (r a) ≤ K * μ a + K)
     (hp : 0 ≤ p) (h : SearchesWithErrorInPowerExpTime D R encB encOut ε μB p) :
     SearchesWithErrorInPowerExpTime (r ⁻¹' D) (fun a b => R (r a) b) enc encOut ε μ p := by
   obtain ⟨e, he⟩ := ComputableInExpTime.of_computableInPolyTime (μ := fun _ => 0) hr
   have hpoly : ComputableInPowerExpTime r enc encB μ 0 :=
     ⟨0, e, by simpa only [Nat.cast_zero, zero_mul, Real.rpow_zero, one_mul] using he⟩
-  have hsize (a : α) : (μB (r a) + 1 : ℝ) ≤ (↑(0 : ℕ) + 1 : ℝ) * (μ a + 1 : ℝ) ^ (1 : ℝ) := by
-    simp [hμ]
   obtain ⟨C, d, ℓ, V, Tℓ, Sℓ, Tv, Sv, k, hℓ, hV, ht, herr⟩ := h
   obtain ⟨P, X, C', e', hr', hP, hX, hY, hbound⟩ :=
-    exists_powerReductionEnvelope (D := C) (e := d) hpoly hsize hp
+    exists_powerReductionEnvelope (D := C) (e := d) hpoly
+      (fun a => add_one_le_mul_rpow_one_of_le_mul_add (hμ a)) hp
   obtain ⟨Tℓ', Sℓ', Tv', Sv', c, hℓ', hV', ht'⟩ :=
     exists_reducedSeedClock hr' hP hX zero_le_one hY hℓ hV ht
   refine ⟨C', e', ℓ ∘ r, _, Tℓ', Sℓ', Tv', Sv', c, hℓ', hV', ?_, fun a ha => herr (r a) ha⟩
