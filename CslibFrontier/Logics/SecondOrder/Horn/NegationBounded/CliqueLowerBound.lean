@@ -301,10 +301,6 @@ theorem boundedTargetStmt_of_eventually_le_negBudget (b : ℕ → ℕ)
     (Nat.pow_le_pow_right (by omega) hB_le).trans
       ((by rw [← pow_mul, mul_comm] : 2 ^ (4 * T) = (2 ^ T) ^ 4) ▸
         Nat.pow_le_pow_left (le_of_lt hP_gt) 4)
-  have hBv : b v < v :=
-    (hB_le.trans_lt ((show 4 * T = 2 ^ (u + 2) by
-        rw [pow_add, ← hT_eq, show (2 ^ 2 : ℕ) = 4 by norm_num]
-        ring) ▸ Nat.pow_lt_pow_right (by omega) (by omega))).trans_le hv_ge
   obtain ⟨ℓ, p, h_clq, hℓ_eq, hp_eq, hh_eq⟩ :
       ∃ ℓ p h_clq, ℓ = 2 ^ (u - w + k₀) ∧ p = 2 ^ (u + k₀ + 3) ∧ h_clq = 2 * ℓ ^ 2 + 3 :=
     ⟨_, _, _, rfl, rfl, rfl⟩
@@ -316,8 +312,8 @@ theorem boundedTargetStmt_of_eventually_le_negBudget (b : ℕ → ℕ)
     have : 3 * s ≤ v := hv_eq ▸ Nat.le_mul_of_pos_right _ (by omega)
     omega
   obtain ⟨U, H, hU_card, hstage⟩ := stage_elimination hsP
-    (Fintype.equivFinOfCardEq (hv_eq ▸ card_vertex s P)) b Φ_step hStep Φ_final
-    ⟨h_clq + 2 * s, hk_lt⟩ rfl (by omega) (hDecV v ⟨h_clq + 2 * s, hk_lt⟩) hB_card hBv
+    (Fintype.equivFinOfCardEq (hv_eq ▸ card_vertex s P)) b Φ_step hStep.2 Φ_final
+    ⟨h_clq + 2 * s, hk_lt⟩ rfl (by omega) (hDecV v ⟨h_clq + 2 * s, hk_lt⟩) hB_card
   have hA16 : 16 * (R_ar + NV) ≤ 2 ^ k₀ :=
     (Nat.le_add_right _ 4).trans (le_of_lt Nat.lt_two_pow_self)
   have hA_fp : 3 * (R_ar + NV) ≤ 2 ^ k₀ := by linarith
