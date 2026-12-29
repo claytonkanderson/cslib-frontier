@@ -119,19 +119,6 @@ section Monotonicity
 
 variable {M : Type z}
 
-private theorem term_realize_eq_of_funMap_eq (S₁ S₂ : L.Structure M)
-    (hfun : ∀ {k : ℕ} (f : L.Functions k) (x : Fin k → M), S₁.funMap f x = S₂.funMap f x)
-    {β : Type w} (v : β → M) :
-    ∀ t : L.Term β, @Term.realize L M S₁ β v t = @Term.realize L M S₂ β v t
-  | .var _ => rfl
-  | .func f ts => by
-    change S₁.funMap f (fun i => @Term.realize L M S₁ β v (ts i)) =
-      S₂.funMap f (fun i => @Term.realize L M S₂ β v (ts i))
-    rw [hfun f]
-    congr 1
-    funext i
-    exact term_realize_eq_of_funMap_eq S₁ S₂ hfun v (ts i)
-
 /-- **Polarity monotonicity/antitonicity.** If `S₁` and `S₂` interpret all function symbols and
 all relations outside `P` identically, and `S₁.RelMap r ≤ S₂.RelMap r` for all `r` satisfying `P`,
 then `RelPolarityOk P φ pos` implies preservation in the direction of `pos`. -/
@@ -140,20 +127,27 @@ theorem realize_mono_of_relPolarityOk {P : ∀ {n : ℕ}, L.Relations n → Prop
     (hfun : ∀ {k : ℕ} (f : L.Functions k) (x : Fin k → M), S₁.funMap f x = S₂.funMap f x)
     (hmono : ∀ {k : ℕ} (r : L.Relations k), P r → ∀ x, S₁.RelMap r x → S₂.RelMap r x)
     (hfixed : ∀ {k : ℕ} (r : L.Relations k), ¬ P r → ∀ x, S₁.RelMap r x ↔ S₂.RelMap r x)
-    {α : Type w} :
-    ∀ {n : ℕ} (φ : L.BoundedFormula α n) (pos : Bool),
-      RelPolarityOk P φ pos →
-      ∀ (v : α → M) (xs : Fin n → M),
-        (pos = true →
-          @BoundedFormula.Realize L M S₁ α n φ v xs →
-          @BoundedFormula.Realize L M S₂ α n φ v xs) ∧
-        (pos = false →
-          @BoundedFormula.Realize L M S₂ α n φ v xs →
-          @BoundedFormula.Realize L M S₁ α n φ v xs)
-  | _, .falsum, _, _, _, _ => ⟨fun _ h => h, fun _ h => h⟩
-  | _, .equal t₁ t₂, _, _, v, xs => by
-    have ht₁ := term_realize_eq_of_funMap_eq S₁ S₂ hfun (Sum.elim v xs) t₁
-    have ht₂ := term_realize_eq_of_funMap_eq S₁ S₂ hfun (Sum.elim v xs) t₂
+    {α : Type w} {n : ℕ} (φ : L.BoundedFormula α n) (pos : Bool)
+    (hok : RelPolarityOk P φ pos) (v : α → M) (xs : Fin n → M) :
+    (pos = true →
+      @BoundedFormula.Realize L M S₁ α n φ v xs →
+      @BoundedFormula.Realize L M S₂ α n φ v xs) ∧
+    (pos = false →
+      @BoundedFormula.Realize L M S₂ α n φ v xs →
+      @BoundedFormula.Realize L M S₁ α n φ v xs) := by
+  let idHom : @Language.Hom L M M S₁ S₂ :=
+    @Language.Hom.mk L M M S₁ S₂ id (fun fn x => hfun fn x) fun r x hx => by
+      by_cases hP : P r
+      · exact hmono r hP x hx
+      · exact (hfixed r hP x).mp hx
+  have hterm : ∀ {β : Type w} (w : β → M) (t : L.Term β),
+      @Term.realize L M S₁ β w t = @Term.realize L M S₂ β w t := fun w t =>
+    (@HomClass.realize_term L M M S₁ S₂ _ (@Language.Hom L M M S₁ S₂) _ _ idHom t w).symm
+  induction φ generalizing pos with
+  | falsum => exact ⟨fun _ h => h, fun _ h => h⟩
+  | equal t₁ t₂ =>
+    have ht₁ := hterm (Sum.elim v xs) t₁
+    have ht₂ := hterm (Sum.elim v xs) t₂
     exact ⟨fun _ h => by
       change @Term.realize L M S₁ _ _ t₁ = @Term.realize L M S₁ _ _ t₂ at h
       change @Term.realize L M S₂ _ _ t₁ = @Term.realize L M S₂ _ _ t₂
@@ -162,10 +156,10 @@ theorem realize_mono_of_relPolarityOk {P : ∀ {n : ℕ}, L.Relations n → Prop
       change @Term.realize L M S₂ _ _ t₁ = @Term.realize L M S₂ _ _ t₂ at h
       change @Term.realize L M S₁ _ _ t₁ = @Term.realize L M S₁ _ _ t₂
       rw [ht₁, ht₂]; exact h⟩
-  | _, .rel r ts, pos, hok, v, xs => by
+  | rel r ts =>
     have hts : (fun i => @Term.realize L M S₁ _ (Sum.elim v xs) (ts i)) =
         (fun i => @Term.realize L M S₂ _ (Sum.elim v xs) (ts i)) :=
-      funext fun i => term_realize_eq_of_funMap_eq S₁ S₂ hfun (Sum.elim v xs) (ts i)
+      funext fun i => hterm (Sum.elim v xs) (ts i)
     by_cases hP : P r
     · have hpos : pos = true := hok hP
       subst hpos
@@ -183,20 +177,18 @@ theorem realize_mono_of_relPolarityOk {P : ∀ {n : ℕ}, L.Relations n → Prop
         change S₁.RelMap r (fun i => @Term.realize L M S₁ _ (Sum.elim v xs) (ts i))
         rw [hts]
         exact (hfixed r hP _).mpr h
-  | _, .imp φ ψ, pos, hok, v, xs => by
-    have ihφ := realize_mono_of_relPolarityOk S₁ S₂ hfun hmono hfixed φ (!pos) hok.1 v xs
-    have ihψ := realize_mono_of_relPolarityOk S₁ S₂ hfun hmono hfixed ψ pos hok.2 v xs
+  | imp φ ψ ihφ ihψ =>
+    have ihφ' := ihφ (!pos) hok.1 xs
+    have ihψ' := ihψ pos hok.2 xs
     cases pos
     · exact ⟨fun h => Bool.noConfusion h,
-        fun _ h2 h1 => ihψ.2 rfl (h2 (ihφ.1 rfl h1))⟩
-    · exact ⟨fun _ h1 h2 => ihψ.1 rfl (h1 (ihφ.2 rfl h2)),
+        fun _ h2 h1 => ihψ'.2 rfl (h2 (ihφ'.1 rfl h1))⟩
+    · exact ⟨fun _ h1 h2 => ihψ'.1 rfl (h1 (ihφ'.2 rfl h2)),
         fun h => Bool.noConfusion h⟩
-  | _, .all φ, pos, hok, v, xs => by
+  | all φ ih =>
     refine ⟨fun hpos hall a => ?_, fun hpos hall a => ?_⟩
-    · exact (realize_mono_of_relPolarityOk S₁ S₂ hfun hmono hfixed φ pos hok v (Fin.snoc xs a)).1
-        hpos (hall a)
-    · exact (realize_mono_of_relPolarityOk S₁ S₂ hfun hmono hfixed φ pos hok v (Fin.snoc xs a)).2
-        hpos (hall a)
+    · exact (ih pos hok (Fin.snoc xs a)).1 hpos (hall a)
+    · exact (ih pos hok (Fin.snoc xs a)).2 hpos (hall a)
 
 /-- Any formula positive in `P` is monotone when enlarging relations in `P` while fixing all
 functions and all relations outside `P`. -/

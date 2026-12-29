@@ -32,16 +32,17 @@ split into two disjoint halves `I_left, I_right` of size at least `2 ^ (B - j - 
   and recurse on `I_right`, where stage `j`'s bit is fixed to `true`.
 
 After `B` rounds, at least one surviving block `B₀ ∈ I_B` remains, yielding a fixed `s`-vertex
-block `U ⊆ Fin v`, fixed padding `H`, and a single monotone stage (`Φ_step` at some `j < B`, or
+block `U ⊆ Fin v`, fixed padding `H`, and a single separator stage (`Φ_step` at some `j < B`, or
 `Φ_final` at `B`) that rejects every `K_h`-free graph supported on `U` while accepting at least
-a `1 / (B + 1)` fraction of all `h`-cliques on `U` (`stage_elimination`).
+a `1 / (B + 1)` fraction of all `h`-cliques on `U` (`stage_elimination`). Monotonicity
+(`EPosSentence Φ_step`) holds for the intermediate stages `Φ_step`, while the final branch
+separates `Φ_final` at one fixed bit vector without requiring monotonicity of `Φ_final`.
 
 ## Main results
 
-* `Cslib.Logic.ESO.Horn.NegationBounded.block_halving_ind`: `j`-round adaptive block halving
-  preserving `2 ^ (B - j)` active blocks and fixing `evalNegBits` across all `K_h`-free unions.
 * `Cslib.Logic.ESO.Horn.NegationBounded.stage_elimination`: eliminates `b v` stratified negation
-  stages into one monotone clique/clique-free separator stage on an `s`-vertex block `U`.
+  stages into either a monotone intermediate `Φ_step` separator stage (`j < b v`) or a `Φ_final`
+  separator stage at one fixed bit vector on an `s`-vertex block `U`.
 
 ## References
 
@@ -59,47 +60,25 @@ open Finset Cslib.ForMathlib.SimpleGraph Cslib.TwoAffineSelectors
 
 /-! ### Internal `SimpleGraph.comap` transport helpers -/
 
-private theorem comap_bot {α β : Type*} (e : α ≃ β) :
-    (⊥ : SimpleGraph β).comap e = ⊥ := by
-  ext x y; rfl
-
 private theorem comap_sup {α β : Type*} (e : α ≃ β) (G₁ G₂ : SimpleGraph β) :
     (G₁ ⊔ G₂).comap e = G₁.comap e ⊔ G₂.comap e := by
   ext x y; rfl
 
-private theorem comap_comap_symm {α β : Type*} (e : α ≃ β) (G : SimpleGraph α) :
-    (G.comap e.symm).comap e = G := by
-  ext x y
-  simp only [SimpleGraph.comap_adj, Equiv.symm_apply_apply]
+private theorem cliqueFree_comap_iff {α β : Type*} (e : α ≃ β) {G : SimpleGraph β} {n : ℕ} :
+    (G.comap e).CliqueFree n ↔ G.CliqueFree n := by
+  rw [← not_iff_not, SimpleGraph.not_cliqueFree_iff_top_isContained,
+    SimpleGraph.not_cliqueFree_iff_top_isContained]
+  exact SimpleGraph.isContained_congr_right (SimpleGraph.Iso.comap e G)
 
 private theorem exists_isNClique_comap_iff {α β : Type*} (e : α ≃ β) {G : SimpleGraph β} {n : ℕ} :
     (∃ C : Finset α, (G.comap e).IsNClique n C) ↔ ∃ C : Finset β, G.IsNClique n C := by
-  classical
-  constructor
-  · rintro ⟨C, hcl, hcard⟩
-    refine ⟨C.image e, fun x hx y hy hxy => ?_,
-      by rw [card_image_of_injective _ e.injective, hcard]⟩
-    obtain ⟨u, hu, rfl⟩ := mem_image.mp hx
-    obtain ⟨v, hv, rfl⟩ := mem_image.mp hy
-    exact hcl hu hv (fun h => hxy (congrArg e h))
-  · rintro ⟨C, hcl, hcard⟩
-    refine ⟨C.image e.symm, fun u hu v hv huv => ?_,
-      by rw [card_image_of_injective _ e.symm.injective, hcard]⟩
-    obtain ⟨x, hx, rfl⟩ := mem_image.mp hu
-    obtain ⟨y, hy, rfl⟩ := mem_image.mp hv
-    rw [SimpleGraph.comap_adj, e.apply_symm_apply, e.apply_symm_apply]
-    exact hcl hx hy (fun h => huv (congrArg e.symm h))
-
-private theorem cliqueFree_comap_iff {α β : Type*} (e : α ≃ β) {G : SimpleGraph β} {n : ℕ} :
-    (G.comap e).CliqueFree n ↔ G.CliqueFree n := by
-  simp only [SimpleGraph.CliqueFree]
-  rw [← not_exists, ← not_exists]
-  exact not_congr (exists_isNClique_comap_iff e)
+  simpa only [SimpleGraph.CliqueFree, not_forall, not_not] using
+    (cliqueFree_comap_iff e (G := G) (n := n)).not
 
 private theorem blockUnion_bot {s p v h : ℕ} (e : Vertex s p ≃ Fin v) (hh : 2 ≤ h)
     (I : Finset (Block p)) :
     IsBlockUnionCliqueFree s p h I ((⊥ : SimpleGraph (Fin v)).comap e) := by
-  rw [comap_bot]
+  rw [SimpleGraph.comap_bot]
   exact isBlockUnionCliqueFree_bot hh I
 
 private theorem blockUnion_single {s p v h : ℕ} {e : Vertex s p ≃ Fin v}
@@ -135,7 +114,7 @@ private theorem finset_halve {α : Type*} {I : Finset α} {m : ℕ}
 `(selectorGraph s p).comap e.symm`. At each stage, half of the surviving blocks are traded to
 freeze stage `j`'s negated bit across all `K_h`-free block unions on the remaining `2 ^ (B - j)`
 blocks. -/
-theorem block_halving_ind {s p v h B : ℕ} [Fact (2 ≤ v)] (e : Vertex s p ≃ Fin v)
+private theorem block_halving_ind {s p v h B : ℕ} [Fact (2 ≤ v)] (e : Vertex s p ≃ Fin v)
     (Φ_step : ESO.Horn.Sentence GraphStageLang) (hStep : EPosSentence Φ_step)
     (k : Fin (v + 1)) (hh : 2 ≤ h)
     (I₀ : Finset (Block p)) (hI₀ : 2 ^ B ≤ I₀.card) :
@@ -199,9 +178,9 @@ theorem block_halving_ind {s p v h B : ℕ} [Fact (2 ≤ v)] (e : Vertex s p ≃
           have hp1 := hbits_eq _ hQ₁P
           have hp2 := hbits_eq _ hQ₂P
           have hder1 : DerivesGoal Φ_step ((Q₁ ⊔ P_g) ⊔ H_j) k j bits_j :=
-            derivesGoal_mono hStep (by rw [sup_assoc]; exact le_sup_right) (prevLe_refl _) hPder
+            derivesGoal_mono hStep.2 (by rw [sup_assoc]; exact le_sup_right) le_rfl hPder
           have hder2 : DerivesGoal Φ_step ((Q₂ ⊔ P_g) ⊔ H_j) k j bits_j :=
-            derivesGoal_mono hStep (by rw [sup_assoc]; exact le_sup_right) (prevLe_refl _) hPder
+            derivesGoal_mono hStep.2 (by rw [sup_assoc]; exact le_sup_right) le_rfl hPder
           exact evalNegBits_succ_eq_of_iff (hp1.trans hp2.symm)
             (by rw [hp1, hp2]; exact ⟨fun _ => hder2, fun _ => hder1⟩)
     · push Not at hP
@@ -236,8 +215,10 @@ private theorem exists_first_bit_diff {v : ℕ} [Fact (2 ≤ v)]
 
 /-- **Stage elimination via Two Affine Selectors.** Eliminates `B = b v` stratified negation stages
 whenever `2 ^ B ≤ p ^ 4` and `B < v`, yielding an `s`-vertex block `U`, fixed padding `H`, and a
-single monotone stage (`Φ_step` at some `j < B`, or `Φ_final` at `B`) rejecting every `K_h`-free
-graph supported on `U` while accepting at least `1 / (B + 1)` of all `h`-cliques on `U`. -/
+single separator stage (`Φ_step` at some `j < B`, or `Φ_final` at `B`) rejecting every `K_h`-free
+graph supported on `U` while accepting at least `1 / (B + 1)` of all `h`-cliques on `U`.
+Monotonicity (`EPosSentence Φ_step`) holds for the intermediate stages `Φ_step`; the final branch
+separates `Φ_final` at one fixed bit vector without requiring monotonicity of `Φ_final`. -/
 theorem stage_elimination {s p v h : ℕ} [Fact p.Prime] [Fact (2 ≤ v)] (hs : s ≤ p)
     (e : Vertex s p ≃ Fin v) (b : ℕ → ℕ)
     (Φ_step : ESO.Horn.Sentence GraphStageLang) (hStep : EPosSentence Φ_step)
@@ -283,7 +264,8 @@ theorem stage_elimination {s p v h : ℕ} [Fact p.Prime] [Fact (2 ≤ v)] (hs : 
     rw [union_sdiff_of_subset hIB_sub] at htot
     have hcf' := cliqueFree_sup_selectorGraph hs hh htot
     have hrew : (N ⊔ H).comap e = (N ⊔ H'_B).comap e ⊔ selectorGraph s p := by
-      rw [← sup_assoc, comap_sup, comap_comap_symm]
+      rw [← sup_assoc, comap_sup, SimpleGraph.comap_comap, Equiv.symm_comp_self,
+        SimpleGraph.comap_id]
     exact hk_eq ▸ (cliqueFree_comap_iff e).mp (hrew.symm ▸ hcf')
   let bucketStep (j : ℕ) : Finset (Finset (Fin v)) :=
     if ¬ DerivesGoal Φ_step H k j (bits j) then
@@ -318,7 +300,7 @@ theorem stage_elimination {s p v h : ℕ} [Fact p.Prime] [Fact (2 ≤ v)] (hs : 
       have hnotH : ¬ DerivesGoal Φ_step H k j (bits j) := fun hH =>
         hne_j1 (evalNegBits_succ_eq_of_iff heq_j (by
           rw [heq_j]
-          exact ⟨fun _ => hH, fun _ => derivesGoal_mono hStep le_sup_right (prevLe_refl _) hH⟩))
+          exact ⟨fun _ => hH, fun _ => derivesGoal_mono hStep.2 le_sup_right le_rfl hH⟩))
       have hderS : DerivesGoal Φ_step (cliqueOn S ⊔ H) k j (bits j) := by
         by_contra hnotS
         exact hne_j1 (evalNegBits_succ_eq_of_iff heq_j (by

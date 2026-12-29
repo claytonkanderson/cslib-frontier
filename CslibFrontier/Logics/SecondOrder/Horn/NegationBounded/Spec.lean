@@ -13,6 +13,7 @@ public import CslibFrontier.Logics.FirstOrder.Problems.SizedGraph
 public import CslibFrontier.Logics.SecondOrder.Horn
 public import Mathlib.Combinatorics.SimpleGraph.Clique
 public import Mathlib.Data.Nat.Log
+import Mathlib.Data.Fintype.Fin
 
 /-!
 # Stratified negation-bounded existential second-order Horn logic
@@ -55,14 +56,16 @@ the least fixed point). Each stratified stage `j < b v` feeds the **negation**
   (quantifier-free guards positive in `adj` and `prevBit`).
 * `Cslib.Logic.ESO.Horn.NegationBounded.stageStructure`: canonical `GraphStageLang`-structure on
   `Fin v` for `(G, k, stage, prevBits)`.
-* `Cslib.Logic.ESO.Horn.NegationBounded.DerivesGoal`, `PrevLe`, `evalNegBits`, `EvalStratified`,
+* `Cslib.Logic.ESO.Horn.NegationBounded.DerivesGoal`, `evalNegBits`, `EvalStratified`,
   `DecidesClique`, `negBudget`, `BoundedTargetStmt`: stratified negation-bounded evaluation and
   the $2\lfloor\log_2 v\rfloor - 14\lfloor\log_2\lfloor\log_2 v\rfloor\rfloor$ budget.
 
 ## Main results
 
+* `Cslib.Logic.ESO.Horn.NegationBounded.realize_stageStructure_mono`: any formula positive in
+  `isMonotoneRel` is monotone in `G` and `prevBits` over `stageStructure`.
 * `Cslib.Logic.ESO.Horn.NegationBounded.derivesGoal_mono`: `DerivesGoal` is monotone in `G` and
-  `prevBits` for every `EPosSentence`.
+  `prevBits` whenever every clause guard is positive in `isMonotoneRel`.
 * `Cslib.Logic.ESO.Horn.NegationBounded.evalNegBits_succ_eq_of_iff`: congruence step for
   `evalNegBits` when two graphs agree on prior bits and on stage-`j` goal derivation.
 * `Cslib.Logic.ESO.Horn.NegationBounded.mem_sizedGraph_Clique_iff`: `stageStructure` restricted to
@@ -186,15 +189,8 @@ theorem mem_sizedGraph_Clique_iff {v : ℕ} (G : SimpleGraph (Fin v)) (k : Fin (
       ext x
       simp only [Set.mem_ofPred_eq, Finset.mem_coe, Finset.mem_filter, Finset.mem_univ, true_and]
       rfl
-    rw [hset, Set.ncard_coe_finset]
-    have hbij : (Finset.univ.filter fun x : Fin v => x.val < k.val).card =
-        (Finset.univ : Finset (Fin k.val)).card := by
-      refine Finset.card_bij (fun x hx => ⟨x.val, (Finset.mem_filter.mp hx).2⟩)
-        (fun _ _ => Finset.mem_univ _)
-        (fun x _ y _ h => Fin.ext (congrArg (Fin.val : Fin k.val → ℕ) h))
-        (fun j _ => ⟨⟨j.val, Nat.lt_of_lt_of_le j.isLt (Nat.lt_succ_iff.mp k.isLt)⟩,
-          Finset.mem_filter.mpr ⟨Finset.mem_univ _, j.isLt⟩, rfl⟩)
-    rw [hbij, Finset.card_univ, Fintype.card_fin]
+    rw [hset, Set.ncard_coe_finset, Fin.card_filter_val_lt,
+      min_eq_right (Nat.le_of_lt_succ k.isLt)]
   rw [FO.sizedGraph.mem_Clique, hsize_card]
   constructor
   · rintro ⟨s, hcard, hpair⟩
@@ -211,15 +207,6 @@ theorem mem_sizedGraph_Clique_iff {v : ℕ} (G : SimpleGraph (Fin v)) (k : Fin (
 
 /-! ### Monotone goal derivation and stratified evaluation -/
 
-/-- Pointwise order on oracle bit vectors `prevBits : Fin v → Bool`. -/
-@[expose]
-def PrevLe {v : ℕ} (p₁ p₂ : Fin v → Bool) : Prop :=
-  ∀ x : Fin v, p₁ x = true → p₂ x = true
-
-/-- Reflexivity of `PrevLe`. -/
-theorem prevLe_refl {v : ℕ} (p : Fin v → Bool) : PrevLe p p :=
-  fun _ h => h
-
 /-- Goal-derivation predicate (`¬ Φ.Realize (Fin v)` under `stageStructure G k stage prevBits`).
 By `Sentence.realize_iff_leastModel`, this holds iff some goal clause fires on `Φ.leastModel`. -/
 @[expose]
@@ -227,46 +214,54 @@ def DerivesGoal {v : ℕ} [Fact (2 ≤ v)] (Φ : ESO.Horn.Sentence GraphStageLan
     (G : SimpleGraph (Fin v)) (k : Fin (v + 1)) (stage : ℕ) (prevBits : Fin v → Bool) : Prop :=
   ¬ @ESO.Horn.Sentence.Realize _ Φ (Fin v) (stageStructure G k stage prevBits)
 
-/-- **Monotonicity of goal derivation.** For any `EPosSentence Φ`, enlarging `G` or `prevBits`
-preserves `DerivesGoal`. -/
+/-- **Semantic monotonicity on `stageStructure`.** Any `GraphStageLang`-formula positive in
+`isMonotoneRel` is preserved when enlarging `G` or `prevBits` (under the pointwise Boolean order
+`≤`). -/
+theorem realize_stageStructure_mono {v : ℕ} [Fact (2 ≤ v)] {G₁ G₂ : SimpleGraph (Fin v)}
+    (hG : G₁ ≤ G₂) {k : Fin (v + 1)} {stage : ℕ} {p₁ p₂ : Fin v → Bool} (hp : p₁ ≤ p₂)
+    {α : Type*} {φ : GraphStageLang.Formula α} (hφ : FO.IsPositiveIn isMonotoneRel φ)
+    (w : α → Fin v)
+    (h : @Formula.Realize GraphStageLang (Fin v) (stageStructure G₁ k stage p₁) α φ w) :
+    @Formula.Realize GraphStageLang (Fin v) (stageStructure G₂ k stage p₂) α φ w := by
+  refine FO.realize_mono_of_isPositiveIn
+    (stageStructure G₁ k stage p₁) (stageStructure G₂ k stage p₂)
+    (fun f x => ?_) (fun r hr x hx => ?_) (fun r hr x => ?_) hφ w h
+  · rcases f with ((f | f) | f) | f
+    · exact Empty.elim f
+    · exact Empty.elim f
+    · exact Empty.elim f
+    · rfl
+  · rcases r with ((r | r) | r) | r
+    · cases r with
+      | adj => exact hG hx
+      | size => exact False.elim hr
+    · cases r with
+      | stageIdx => exact False.elim hr
+      | prevBit => exact Bool.le_iff_imp.mp (hp (x 0)) hx
+    · cases r; exact False.elim hr
+    · cases r <;> exact False.elim hr
+  · rcases r with ((r | r) | r) | r
+    · cases r with
+      | adj => exact False.elim (hr trivial)
+      | size => exact Iff.rfl
+    · cases r with
+      | stageIdx => exact Iff.rfl
+      | prevBit => exact False.elim (hr trivial)
+    · cases r; exact Iff.rfl
+    · cases r <;> exact Iff.rfl
+
+/-- **Monotonicity of goal derivation.** Whenever every clause guard of `Φ` is positive in
+`isMonotoneRel`, enlarging `G` or `prevBits` preserves `DerivesGoal`. -/
 theorem derivesGoal_mono {v : ℕ} [Fact (2 ≤ v)] {Φ : ESO.Horn.Sentence GraphStageLang}
-    (hΦ : EPosSentence Φ) {G₁ G₂ : SimpleGraph (Fin v)} (hG : G₁ ≤ G₂)
-    {k : Fin (v + 1)} {stage : ℕ} {p₁ p₂ : Fin v → Bool} (hp : PrevLe p₁ p₂)
+    (hΦ : ∀ C ∈ Φ.clauses, FO.IsPositiveIn isMonotoneRel C.guard)
+    {G₁ G₂ : SimpleGraph (Fin v)} (hG : G₁ ≤ G₂)
+    {k : Fin (v + 1)} {stage : ℕ} {p₁ p₂ : Fin v → Bool} (hp : p₁ ≤ p₂)
     (h : DerivesGoal Φ G₁ k stage p₁) :
     DerivesGoal Φ G₂ k stage p₂ := by
   intro ⟨R, hR⟩
   apply h
-  refine ⟨R, fun C hC w hguard hbody => ?_⟩
-  have hguard₂ : @Formula.Realize GraphStageLang (Fin v) (stageStructure G₂ k stage p₂)
-      (Fin C.width) C.guard w := by
-    refine FO.realize_mono_of_isPositiveIn
-      (stageStructure G₁ k stage p₁) (stageStructure G₂ k stage p₂)
-      (fun f x => ?_) (fun r hr x hx => ?_) (fun r hr x => ?_)
-      (hΦ.2 C hC) w hguard
-    · rcases f with ((f | f) | f) | f
-      · exact Empty.elim f
-      · exact Empty.elim f
-      · exact Empty.elim f
-      · rfl
-    · rcases r with ((r | r) | r) | r
-      · cases r with
-        | adj => exact hG hx
-        | size => exact False.elim hr
-      · cases r with
-        | stageIdx => exact False.elim hr
-        | prevBit => exact hp (x 0) hx
-      · cases r; exact False.elim hr
-      · cases r <;> exact False.elim hr
-    · rcases r with ((r | r) | r) | r
-      · cases r with
-        | adj => exact False.elim (hr trivial)
-        | size => exact Iff.rfl
-      · cases r with
-        | stageIdx => exact Iff.rfl
-        | prevBit => exact False.elim (hr trivial)
-      · cases r; exact Iff.rfl
-      · cases r <;> exact Iff.rfl
-  exact hR C hC w hguard₂ hbody
+  exact ⟨R, fun C hC w hguard hbody =>
+    hR C hC w (realize_stageStructure_mono hG hp (hΦ C hC) w hguard) hbody⟩
 
 /-- Iterated bit vector computed across stages `0, …, j - 1`: stage `j` negates
 `DerivesGoal Φ_step G k j prev` and writes the resulting bit at index `j`. -/
@@ -315,11 +310,8 @@ theorem evalNegBits_succ_eq_of_iff {v : ℕ} [Fact (2 ≤ v)]
   funext x
   simp only [evalNegBits_succ, hprev]
   split_ifs
-  · by_cases h : DerivesGoal Φ_step G₂ k j (evalNegBits Φ_step G₂ k j)
-    · rw [@decide_eq_false _ (Classical.propDecidable _) (not_not.mpr (hiff.mpr h)),
-          @decide_eq_false _ (Classical.propDecidable _) (not_not.mpr h)]
-    · rw [@decide_eq_true _ (Classical.propDecidable _) (fun h1 => h (hiff.mp h1)),
-          @decide_eq_true _ (Classical.propDecidable _) h]
+  · exact @Bool.decide_congr _ _ (Classical.propDecidable _) (Classical.propDecidable _)
+      (not_congr (hprev ▸ hiff))
   · rfl
 
 /-- Near-optimal stratified negation budget `2 ⌊log₂ v⌋ - 14 ⌊log₂ ⌊log₂ v⌋⌋` (universal

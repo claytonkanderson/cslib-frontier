@@ -34,8 +34,6 @@ to hold in `M` if and only if some goal clause fires on the finite Kleene iterat
 
 ## Main results
 
-* `Cslib.Logic.ESO.Horn.Sentence.iterate_consequence_bot_le_leastModel`: every finite Kleene
-  iterate lies below `Φ.leastModel M`.
 * `Cslib.Logic.ESO.Horn.Sentence.iterate_consequence_bot_eq_leastModel`: iterating `Φ.consequence M`
   from `⊥` for `Φ.groundAtomCount (Fintype.card M)` rounds equals `Φ.leastModel M`.
 * `Cslib.Logic.ESO.Horn.Sentence.iterate_consequence_bot_eq_leastModel_of_le`: every further
@@ -67,13 +65,11 @@ universe of size `n`. -/
 def groundAtomCount (Φ : Sentence L) [Fintype Φ.Var] (n : ℕ) : ℕ :=
   ∑ i : Φ.Var, n ^ Φ.arity i
 
-/-- Some goal clause of `Φ` fires under relations `R` in `M`: its guard and every body atom hold
-for some assignment `v : Fin C.width → M`. -/
+/-- Some goal clause of `Φ` fires under relations `R` in `M`: some assignment activates it. -/
 @[expose]
 def GoalFires (Φ : Sentence L) (M : Type w) [L.Structure M]
     (R : ∀ i, Set (Fin (Φ.arity i) → M)) : Prop :=
-  ∃ C ∈ Φ.clauses, C.head = none ∧ ∃ v : Fin C.width → M,
-    C.guard.Realize v ∧ ∀ a ∈ C.body, a.Holds R v
+  ∃ C ∈ Φ.clauses, C.head = none ∧ ∃ v : Fin C.width → M, C.Activates R v
 
 /-- Order isomorphism between families of relations `∀ i, Set (Fin (Φ.arity i) → M)` and subsets of
 the sigma type `Σ i, Fin (Φ.arity i) → M`. -/
@@ -91,20 +87,11 @@ private def relFamilyOrderIso (Φ : Sentence L) (M : Type w) :
     · rintro h ⟨i, x⟩ hx
       exact h i hx
 
-private theorem relFamilyOrderIso_bot (Φ : Sentence L) (M : Type w) :
-    relFamilyOrderIso Φ M ⊥ = ⊥ :=
-  rfl
-
 private theorem card_sigma_groundAtoms (Φ : Sentence L) [Fintype Φ.Var] (M : Type w) [Fintype M] :
     Fintype.card (Σ i : Φ.Var, Fin (Φ.arity i) → M) = Φ.groundAtomCount (Fintype.card M) := by
   simp only [groundAtomCount, Fintype.card_sigma, Fintype.card_fun, Fintype.card_fin]
 
 variable {M : Type w} [L.Structure M]
-
-/-- Every finite Kleene iterate of `Φ.consequence M` from `⊥` lies below `Φ.leastModel M`. -/
-theorem iterate_consequence_bot_le_leastModel (Φ : Sentence L) (t : ℕ) :
-    ((Φ.consequence M)^[t]) ⊥ ≤ Φ.leastModel M :=
-  (Φ.consequence M).iterate_bot_le_lfp t
 
 /-- **Finite Kleene convergence for SO∃-Horn.** On a finite structure `M`, iterating
 `Φ.consequence M` from `⊥` for `Φ.groundAtomCount (Fintype.card M)` rounds reaches
@@ -112,17 +99,11 @@ theorem iterate_consequence_bot_le_leastModel (Φ : Sentence L) (t : ℕ) :
 theorem iterate_consequence_bot_eq_leastModel (Φ : Sentence L) [Fintype Φ.Var] [Fintype M] :
     ((Φ.consequence M)^[Φ.groundAtomCount (Fintype.card M)]) ⊥ = Φ.leastModel M := by
   let e := relFamilyOrderIso Φ M
-  let g : Set (Σ i : Φ.Var, Fin (Φ.arity i) → M) →o Set (Σ i : Φ.Var, Fin (Φ.arity i) → M) :=
-    e.toOrderHom.comp ((Φ.consequence M).comp e.symm.toOrderHom)
-  have hconj : ∀ t, e (((Φ.consequence M)^[t]) ⊥) = (g^[t]) ⊥ := by
-    intro t
-    induction t with
-    | zero => exact relFamilyOrderIso_bot Φ M
-    | succ t ih =>
-      rw [Function.iterate_succ_apply', Function.iterate_succ_apply', ← ih]
-      change e (Φ.consequence M (((Φ.consequence M)^[t]) ⊥)) =
-        e (Φ.consequence M (e.symm (e (((Φ.consequence M)^[t]) ⊥))))
-      rw [e.symm_apply_apply]
+  let g := e.conj (Φ.consequence M)
+  have hsemi : Function.Semiconj e (Φ.consequence M) g := fun _ => rfl
+  have hconj : e (((Φ.consequence M)^[Φ.groundAtomCount (Fintype.card M)]) ⊥) =
+      (g^[Φ.groundAtomCount (Fintype.card M)]) ⊥ :=
+    hsemi.iterate_right _ ⊥
   have hlfp : e (Φ.leastModel M) = g.lfp := by
     rw [leastModel]
     have hcomp : ((Φ.consequence M).comp e.symm.toOrderHom).comp e.toOrderHom =
@@ -148,12 +129,12 @@ theorem iterate_consequence_bot_eq_leastModel_of_le (Φ : Sentence L) [Fintype �
 theorem not_realize_iff_goalFires_leastModel (Φ : Sentence L) :
     ¬ Φ.Realize M ↔ Φ.GoalFires M (Φ.leastModel M) := by
   rw [realize_iff_leastModel]
-  simp only [Consistent, Clause.Holds, GoalFires, not_forall]
+  simp only [Consistent, Clause.holds_iff_activates, GoalFires, not_forall]
   constructor
-  · rintro ⟨C, hC, hh, v, hg, hb, hbot⟩
-    exact ⟨C, hC, hh, v, hg, hb⟩
-  · rintro ⟨C, hC, hh, v, hg, hb⟩
-    refine ⟨C, hC, hh, v, hg, hb, ?_⟩
+  · rintro ⟨C, hC, hh, v, hact, hbot⟩
+    exact ⟨C, hC, hh, v, hact⟩
+  · rintro ⟨C, hC, hh, v, hact⟩
+    refine ⟨C, hC, hh, v, hact, ?_⟩
     rw [hh]
     exact id
 
