@@ -19,7 +19,7 @@ import Mathlib.Tactic.Linarith
 
 This module transports `Cslib.TwoAffineSelectors` onto `Fin v` along any equivalence
 `e : Vertex s p ≃ Fin v` via Mathlib's `SimpleGraph.comap` and performs adaptive block-halving
-across `B = b v` stratified negation stages whenever `2 ^ B ≤ p ^ 4` and `B < v`
+across `B = b v` stratified negation stages whenever `2 ^ B ≤ p ^ 4`
 [Thompson2026, Section 2.2, Lemma 6], [Anderson2026, Section 3.2, Theorem 1].
 
 At each stage `j < B`, the remaining active block set `I_j` (of size at least `2 ^ (B - j)`) is
@@ -34,9 +34,10 @@ split into two disjoint halves `I_left, I_right` of size at least `2 ^ (B - j - 
 After `B` rounds, at least one surviving block `B₀ ∈ I_B` remains, yielding a fixed `s`-vertex
 block `U ⊆ Fin v`, fixed padding `H`, and a single separator stage (`Φ_step` at some `j < B`, or
 `Φ_final` at `B`) that rejects every `K_h`-free graph supported on `U` while accepting at least
-a `1 / (B + 1)` fraction of all `h`-cliques on `U` (`stage_elimination`). Monotonicity
-(`EPosSentence Φ_step`) holds for the intermediate stages `Φ_step`, while the final branch
-separates `Φ_final` at one fixed bit vector without requiring monotonicity of `Φ_final`.
+a `1 / (B + 1)` fraction of all `h`-cliques on `U` (`stage_elimination`). Only syntactic
+guard-positivity in `isMonotoneRel` (with no `IsQF` requirement) is assumed for the intermediate
+stages `Φ_step`, while the final branch separates `Φ_final` at one fixed bit vector without
+requiring monotonicity of `Φ_final`.
 
 ## Main results
 
@@ -115,7 +116,8 @@ private theorem finset_halve {α : Type*} {I : Finset α} {m : ℕ}
 freeze stage `j`'s negated bit across all `K_h`-free block unions on the remaining `2 ^ (B - j)`
 blocks. -/
 private theorem block_halving_ind {s p v h B : ℕ} [Fact (2 ≤ v)] (e : Vertex s p ≃ Fin v)
-    (Φ_step : ESO.Horn.Sentence GraphStageLang) (hStep : EPosSentence Φ_step)
+    (Φ_step : ESO.Horn.Sentence GraphStageLang)
+    (hStep : ∀ C ∈ Φ_step.clauses, FO.IsPositiveIn isMonotoneRel C.guard)
     (k : Fin (v + 1)) (hh : 2 ≤ h)
     (I₀ : Finset (Block p)) (hI₀ : 2 ^ B ≤ I₀.card) :
     ∀ j ≤ B,
@@ -178,9 +180,9 @@ private theorem block_halving_ind {s p v h B : ℕ} [Fact (2 ≤ v)] (e : Vertex
           have hp1 := hbits_eq _ hQ₁P
           have hp2 := hbits_eq _ hQ₂P
           have hder1 : DerivesGoal Φ_step ((Q₁ ⊔ P_g) ⊔ H_j) k j bits_j :=
-            derivesGoal_mono hStep.2 (by rw [sup_assoc]; exact le_sup_right) le_rfl hPder
+            derivesGoal_mono hStep (by rw [sup_assoc]; exact le_sup_right) le_rfl hPder
           have hder2 : DerivesGoal Φ_step ((Q₂ ⊔ P_g) ⊔ H_j) k j bits_j :=
-            derivesGoal_mono hStep.2 (by rw [sup_assoc]; exact le_sup_right) le_rfl hPder
+            derivesGoal_mono hStep (by rw [sup_assoc]; exact le_sup_right) le_rfl hPder
           exact evalNegBits_succ_eq_of_iff (hp1.trans hp2.symm)
             (by rw [hp1, hp2]; exact ⟨fun _ => hder2, fun _ => hder1⟩)
     · push Not at hP
@@ -214,19 +216,21 @@ private theorem exists_first_bit_diff {v : ℕ} [Fact (2 ≤ v)]
       exact ⟨j, Nat.lt_succ_of_lt hjB, h1, h2⟩
 
 /-- **Stage elimination via Two Affine Selectors.** Eliminates `B = b v` stratified negation stages
-whenever `2 ^ B ≤ p ^ 4` and `B < v`, yielding an `s`-vertex block `U`, fixed padding `H`, and a
-single separator stage (`Φ_step` at some `j < B`, or `Φ_final` at `B`) rejecting every `K_h`-free
-graph supported on `U` while accepting at least `1 / (B + 1)` of all `h`-cliques on `U`.
-Monotonicity (`EPosSentence Φ_step`) holds for the intermediate stages `Φ_step`; the final branch
-separates `Φ_final` at one fixed bit vector without requiring monotonicity of `Φ_final`. -/
+whenever `2 ^ B ≤ p ^ 4`, yielding an `s`-vertex block `U`, fixed padding `H`, and a single
+separator stage (`Φ_step` at some `j < B`, or `Φ_final` at `B`) rejecting every `K_h`-free graph
+supported on `U` while accepting at least `1 / (B + 1)` of all `h`-cliques on `U`. Only
+guard-positivity in `isMonotoneRel` (without `IsQF`) is assumed for the intermediate stages
+`Φ_step`; the final branch separates `Φ_final` at one fixed bit vector without requiring
+monotonicity of `Φ_final`. -/
 theorem stage_elimination {s p v h : ℕ} [Fact p.Prime] [Fact (2 ≤ v)] (hs : s ≤ p)
     (e : Vertex s p ≃ Fin v) (b : ℕ → ℕ)
-    (Φ_step : ESO.Horn.Sentence GraphStageLang) (hStep : EPosSentence Φ_step)
+    (Φ_step : ESO.Horn.Sentence GraphStageLang)
+    (hStep : ∀ C ∈ Φ_step.clauses, FO.IsPositiveIn isMonotoneRel C.guard)
     (Φ_final : ESO.Horn.Sentence GraphStageLang)
     (k : Fin (v + 1)) (hk_eq : k.val = h + 2 * s) (hh : 2 ≤ h)
     (hDec : ∀ G : SimpleGraph (Fin v),
       EvalStratified b Φ_step Φ_final G k ↔ ∃ S : Finset (Fin v), G.IsNClique k.val S)
-    (hB_card : 2 ^ b v ≤ p ^ 4) (hBv : b v < v) :
+    (hB_card : 2 ^ b v ≤ p ^ 4) :
     ∃ (U : Finset (Fin v)) (H : SimpleGraph (Fin v)),
       U.card = s ∧
       ((∃ (j : ℕ) (prevBits : Fin v → Bool),
@@ -246,27 +250,35 @@ theorem stage_elimination {s p v h : ℕ} [Fact p.Prime] [Fact (2 ≤ v)] (hs : 
               (fun _ => Classical.propDecidable _) (U.powersetCard h)).card)) := by
   classical
   have : NeZero p := ⟨Nat.Prime.ne_zero Fact.out⟩
-  set B := b v with hB_def
+  set B := b v
+  have hBv : B < v := by
+    have hv_eq : 3 * s * p ^ 2 = v := by simpa [card_vertex] using Fintype.card_congr e
+    have hs1 : 1 ≤ s := Nat.pos_of_ne_zero fun hs0 =>
+      Nat.ne_of_gt (Nat.lt_of_lt_of_le Nat.zero_lt_two Fact.out) (hv_eq.symm.trans (by simp [hs0]))
+    have h4p : 4 * p < v := by
+      nlinarith [Nat.Prime.two_le (Fact.out : p.Prime),
+        Nat.mul_le_mul_right (p ^ 2) (Nat.mul_le_mul_left 3 hs1)]
+    exact (Nat.pow_lt_pow_iff_right (by omega : 1 < 2)).mp <| hB_card.trans_lt <|
+      (Nat.pow_lt_pow_left Nat.lt_two_pow_self (by omega)).trans <|
+        (pow_mul 2 p 4).symm ▸ Nat.pow_lt_pow_right (by omega) (by omega)
   obtain ⟨I_B, H'_B, hIB_sub, hIB_card, hH'_cf, h_agree⟩ :=
     block_halving_ind e Φ_step hStep k hh Finset.univ (by simpa using hB_card) B le_rfl
-  obtain ⟨B₀, hB₀⟩ := card_pos.mp (by rw [Nat.sub_self, pow_zero] at hIB_card; omega : 0 < I_B.card)
+  obtain ⟨B₀, hB₀⟩ := card_pos.mp (Nat.lt_of_lt_of_le Nat.zero_lt_one (by simpa using hIB_card))
   let U := (blockVertices s B₀).image e
-  let sel := (selectorGraph s p).comap e.symm
-  let H := H'_B ⊔ sel
+  let H := H'_B ⊔ (selectorGraph s p).comap e.symm
   let bits : ℕ → (Fin v → Bool) := fun j => evalNegBits Φ_step H k j
   have hN_agree : ∀ N : SimpleGraph (Fin v), N.support ⊆ (U : Set (Fin v)) → N.CliqueFree h →
       ∀ j ≤ B, evalNegBits Φ_step (N ⊔ H) k j = bits j := fun N hsupp hcf j hjB => by
-    simpa only [bits, H, sel, bot_sup_eq] using
+    simpa only [bits, H, bot_sup_eq] using
       h_agree j hjB N ⊥ (blockUnion_single hB₀ hsupp hcf) (blockUnion_bot e hh I_B)
   have hNH_cf : ∀ N : SimpleGraph (Fin v), N.support ⊆ (U : Set (Fin v)) → N.CliqueFree h →
       (N ⊔ H).CliqueFree k.val := fun N hsupp hcf => by
-    have htot := blockUnion_sup disjoint_sdiff (blockUnion_single hB₀ hsupp hcf) hH'_cf
-    rw [union_sdiff_of_subset hIB_sub] at htot
-    have hcf' := cliqueFree_sup_selectorGraph hs hh htot
+    have htot := union_sdiff_of_subset hIB_sub ▸
+      blockUnion_sup disjoint_sdiff (blockUnion_single hB₀ hsupp hcf) hH'_cf
     have hrew : (N ⊔ H).comap e = (N ⊔ H'_B).comap e ⊔ selectorGraph s p := by
       rw [← sup_assoc, comap_sup, SimpleGraph.comap_comap, Equiv.symm_comp_self,
         SimpleGraph.comap_id]
-    exact hk_eq ▸ (cliqueFree_comap_iff e).mp (hrew.symm ▸ hcf')
+    exact hk_eq ▸ (cliqueFree_comap_iff e).mp (hrew.symm ▸ cliqueFree_sup_selectorGraph hs hh htot)
   let bucketStep (j : ℕ) : Finset (Finset (Fin v)) :=
     if ¬ DerivesGoal Φ_step H k j (bits j) then
       (U.powersetCard h).filter fun S => DerivesGoal Φ_step (cliqueOn S ⊔ H) k j (bits j)
@@ -279,18 +291,15 @@ theorem stage_elimination {s p v h : ℕ} [Fact p.Prime] [Fact (2 ≤ v)] (hs : 
       (t₂ := (range B).biUnion bucketStep) fun S hS => ?_).trans
       (Nat.add_le_add_left card_biUnion_le _)
     have hcl : ∃ C : Finset (Fin v), (cliqueOn S ⊔ H).IsNClique k.val C := by
-      have hS'sub : S.image e.symm ⊆ blockVertices s B₀ := fun u hu => by
-        obtain ⟨x, hx, rfl⟩ := mem_image.mp hu
-        obtain ⟨w, hw, hweq⟩ := mem_image.mp ((mem_powersetCard.mp hS).1 hx)
-        exact (e.symm_apply_eq.mpr hweq.symm) ▸ hw
+      have hS'sub : S.image e.symm ⊆ blockVertices s B₀ := image_subset_iff.mpr fun x hx => by
+        obtain ⟨w, hw, rfl⟩ := mem_image.mp ((mem_powersetCard.mp hS).1 hx)
+        simpa using hw
       obtain ⟨C', _, hC'⟩ := exists_isNClique_cliqueOn_sup_selectorGraph hS'sub
         (by rw [card_image_of_injective _ e.symm.injective, (mem_powersetCard.mp hS).2])
-      have hle : cliqueOn (S.image e.symm) ⊔ selectorGraph s p ≤ (cliqueOn S ⊔ H).comap e := by
-        rintro x y (⟨hx, hy, hne⟩ | hsel)
-        · obtain ⟨a, ha, rfl⟩ := mem_image.mp hx
-          obtain ⟨b, hb, rfl⟩ := mem_image.mp hy
-          exact Or.inl ⟨by simpa using ha, by simpa using hb, fun h => hne (e.injective h)⟩
-        · exact Or.inr (Or.inr (by simpa [sel] using hsel))
+      have hle : cliqueOn (S.image e.symm) ⊔ selectorGraph s p ≤ (cliqueOn S ⊔ H).comap e :=
+        sup_le (fun x y ⟨hx, hy, hne⟩ =>
+            Or.inl ⟨by simpa using hx, by simpa using hy, e.injective.ne hne⟩)
+          (fun x y hsel => Or.inr (Or.inr (by simpa [H] using hsel)))
       exact hk_eq ▸ (exists_isNClique_comap_iff e).mp ⟨C', hC'.mono hle⟩
     have heval := (hDec (cliqueOn S ⊔ H)).mpr hcl
     by_cases hsame : evalNegBits Φ_step (cliqueOn S ⊔ H) k B = bits B
@@ -300,39 +309,36 @@ theorem stage_elimination {s p v h : ℕ} [Fact p.Prime] [Fact (2 ≤ v)] (hs : 
       have hnotH : ¬ DerivesGoal Φ_step H k j (bits j) := fun hH =>
         hne_j1 (evalNegBits_succ_eq_of_iff heq_j (by
           rw [heq_j]
-          exact ⟨fun _ => hH, fun _ => derivesGoal_mono hStep.2 le_sup_right le_rfl hH⟩))
+          exact ⟨fun _ => hH, fun _ => derivesGoal_mono hStep le_sup_right le_rfl hH⟩))
       have hderS : DerivesGoal Φ_step (cliqueOn S ⊔ H) k j (bits j) := by
         by_contra hnotS
         exact hne_j1 (evalNegBits_succ_eq_of_iff heq_j (by
-          rw [heq_j]; exact ⟨fun h1 => absurd h1 hnotS, fun h2 => absurd h2 hnotH⟩))
+          rw [heq_j]
+          exact ⟨fun h1 => absurd h1 hnotS, fun h2 => absurd h2 hnotH⟩))
       exact Or.inr (mem_biUnion.mpr ⟨j, mem_range.mpr hjB, by
-        simp only [bucketStep, hnotH, not_false_eq_true, ↓reduceIte]
-        exact mem_filter.mpr ⟨hS, hderS⟩⟩)
+        simpa only [bucketStep, hnotH, not_false_eq_true, ↓reduceIte] using
+          mem_filter.mpr ⟨hS, hderS⟩⟩)
   refine ⟨U, H, by rw [card_image_of_injective _ e.injective, card_blockVertices], ?_⟩
   by_cases hfin : Nat.choose U.card h ≤ (B + 1) * bucketFinal.card
   · exact Or.inr ⟨bits B, fun N hsupp hcf hder =>
-      let ⟨C, hC⟩ := (hDec (N ⊔ H)).mp
-        (by rw [EvalStratified, ← hB_def, hN_agree N hsupp hcf B le_rfl]; exact hder)
+      let ⟨C, hC⟩ := (hDec (N ⊔ H)).mp (show DerivesGoal Φ_final (N ⊔ H) k B _ from
+        (hN_agree N hsupp hcf B le_rfl).symm ▸ hder)
       hNH_cf N hsupp hcf C hC, hfin⟩
   · left
-    have hex : ∃ j ∈ range B, Nat.choose U.card h ≤ (B + 1) * (bucketStep j).card := by
+    obtain ⟨j, hjrange, hjcard⟩ :
+        ∃ j ∈ range B, Nat.choose U.card h ≤ (B + 1) * (bucketStep j).card := by
       by_contra hall
       push Not at hall
       have h2 : ∑ j ∈ range B, (B + 1) * (bucketStep j).card ≤ B * Nat.choose U.card h :=
         (sum_le_sum fun j hj => le_of_lt (hall j hj)).trans_eq (by simp)
-      have h4 := Nat.mul_le_mul_left (B + 1) hsum_card
-      rw [Nat.mul_add, Finset.mul_sum] at h4
+      have h4 := (Nat.mul_le_mul_left (B + 1) hsum_card).trans_eq (by rw [Nat.mul_add, mul_sum])
       linarith
-    obtain ⟨j, hjrange, hjcard⟩ := hex
     have hjB : j < B := mem_range.mp hjrange
     have hnotH : ¬ DerivesGoal Φ_step H k j (bits j) := fun hH => by
-      have hemp : bucketStep j = ∅ := by simp only [bucketStep, hH, not_true_eq_false, ↓reduceIte]
-      rw [hemp, card_empty, Nat.mul_zero] at hjcard
+      simp only [bucketStep, hH, not_true_eq_false, ↓reduceIte, card_empty, Nat.mul_zero] at hjcard
       omega
-    have hbuck : bucketStep j = (U.powersetCard h).filter
-        fun S => DerivesGoal Φ_step (cliqueOn S ⊔ H) k j (bits j) := by
-      simp only [bucketStep, hnotH, not_false_eq_true, ↓reduceIte]
-    refine ⟨j, bits j, hjB, fun N hsupp hcf hderN => ?_, hbuck ▸ hjcard⟩
+    refine ⟨j, bits j, hjB, fun N hsupp hcf hderN => ?_,
+      by simpa only [bucketStep, hnotH, not_false_eq_true, ↓reduceIte] using hjcard⟩
     have hx := congrFun (hN_agree N hsupp hcf (j + 1) hjB) ⟨j, lt_trans hjB hBv⟩
     simp only [bits, evalNegBits_succ, hN_agree N hsupp hcf j (le_of_lt hjB), ↓reduceIte,
       decide_eq_decide] at hx

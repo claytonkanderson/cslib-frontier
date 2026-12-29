@@ -7,9 +7,9 @@ Authors: Clayton K. Anderson
 module
 -- upstream: local-only (tests)
 
+public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.TwoAffineSelectors
 public import CslibFrontier.Logics.FirstOrder.Polarity
 public import CslibFrontier.Logics.SecondOrder.Horn.FiniteIteration
-public import CslibFrontier.Logics.SecondOrder.Horn.NegationBounded.BlockElim
 public import CslibFrontier.Logics.SecondOrder.Horn.NegationBounded.Spec
 
 /-!
@@ -216,7 +216,7 @@ example :
   rw [mem_sizedGraph_Clique_iff]
   exact ⟨Finset.univ, fun _ _ _ _ hne => hne, by decide⟩
 
-/-! ### 4. Boundary check for `TwoAffineSelectors` and `stage_elimination` -/
+/-! ### 4. Boundary check for `TwoAffineSelectors` -/
 
 /-- Sharpness of linearity (`card = 1`): blocks `⟨0, 0, 0, 0⟩` and `⟨0, 1, 0, 0⟩` share
 `point 0 0 0`, matching the upper bound `card_inter_blockVertices_le_one`. -/

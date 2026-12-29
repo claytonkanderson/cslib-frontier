@@ -25,10 +25,11 @@ canonically ordered graphs `Fin v` (`2 ≤ v`) [Anderson2026].
 ## Vocabulary and semantics
 
 The base vocabulary `GraphStageLang` extends `Cslib.Logic.FO.sizedGraph` (binary edge relation
-`adj` and unary target clique size relation `size`) by a two-symbol unary `StageLang` (`stageIdx`
-identifying the current stage `j`, and `prevBit` reading the bits produced by earlier stages),
-and equips the result with `Cslib.Logic.FO.Ordered.language ∘ Cslib.Logic.FO.Ordered.succLanguage`
-(`≤`, `BIT`, `0`, `1`, `max`, `succ`, `=`).
+`adj` and unary target clique size relation `size`) by a two-symbol unary `stageLanguage`
+(`stageIdx` identifying the current stage `j`, and `prevBit` reading the bits produced by earlier
+stages), and equips the result with
+`Cslib.Logic.FO.Ordered.language ∘ Cslib.Logic.FO.Ordered.succLanguage` (`≤`, `BIT`, `0`, `1`,
+`max`, `succ`, `=`).
 
 On a simple graph `G : SimpleGraph (Fin v)` (`2 ≤ v`) with target clique size `k : Fin (v + 1)`,
 stage `j : ℕ`, and prior oracle bits `prevBits : Fin v → Bool`:
