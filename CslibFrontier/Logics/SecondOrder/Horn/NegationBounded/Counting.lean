@@ -11,7 +11,7 @@ public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.CliqueOn
 public import CslibFrontier.Foundations.Combinatorics.Sunflower.Pluck
 public import Mathlib.Combinatorics.SimpleGraph.Clique
 import CslibFrontier.Computability.Circuit.Monotone.Clique.Negative
-import Mathlib.Tactic.Linarith
+import CslibFrontier.Foundations.Data.Nat.Choose
 import Mathlib.Tactic.Ring
 
 /-!
@@ -148,26 +148,17 @@ private theorem pluck_subset_of_lt {v p : ℕ} (hvp : v < p)
     {ℋ 𝒢 : Finset (Finset (Fin v))} (hstep : Cslib.Pluck p ℋ 𝒢) : 𝒢 ⊆ ℋ := by
   classical
   obtain ⟨_, S, hSℋ, hSp, K, hSK, rfl⟩ := hstep
-  have hmem : K ∈ S := by
-    by_contra hK
-    have hex : ∀ A : S, ∃ x : Fin v, x ∈ A.val \ K := fun A => by
-      by_contra hall
-      push Not at hall
-      have hsub : A.val ⊆ K := fun x hx => by
-        by_contra hxK
-        exact hall x (mem_sdiff.mpr ⟨hx, hxK⟩)
-      exact hK (Subset.antisymm (hSK.subset_of_mem A.property) hsub ▸ A.property)
-    choose f hf using hex
-    have hinj : Function.Injective f := fun A B hAB => by
-      by_contra hne
-      have hA := mem_sdiff.mp (hf A)
-      have hB := mem_sdiff.mp (hf B)
-      have hne' : A.val ≠ B.val := fun e => hne (Subtype.ext e)
-      exact hA.2 (hSK.2 A.property B.property hne' ▸ mem_inter.mpr ⟨hA.1, hAB ▸ hB.1⟩)
-    have hcard := Fintype.card_le_of_injective f hinj
-    rw [Fintype.card_coe, Fintype.card_fin, hSp] at hcard
-    omega
-  exact insert_subset (hSℋ hmem) sdiff_subset
+  refine insert_subset (hSℋ (by_contra fun hK => ?_)) sdiff_subset
+  have hdisj : (S : Set (Finset (Fin v))).PairwiseDisjoint (fun A => A \ K) :=
+    fun A hA B hB hne => Finset.disjoint_left.mpr fun x hxA hxB =>
+      (mem_sdiff.mp hxA).2
+        (hSK.2 hA hB hne ▸ mem_inter.mpr ⟨(mem_sdiff.mp hxA).1, (mem_sdiff.mp hxB).1⟩)
+  have hle : p ≤ v := by
+    rw [← hSp, card_eq_sum_ones]
+    exact ((sum_le_sum fun A hA => card_pos.mpr
+      (sdiff_nonempty.mpr fun hsub => hK (Subset.antisymm (hSK.subset_of_mem hA) hsub ▸ hA))).trans
+      (card_biUnion hdisj ▸ card_le_univ _)).trans_eq (Fintype.card_fin v)
+  omega
 
 open scoped Classical in
 /-- **Full specification of `Cslib.pluckNormalForm` on `U`-scoped graphs.** Plucking any family
@@ -268,33 +259,6 @@ theorem card_evalFam_nonempty_ge {v c ℓ : ℕ} (hc : 2 * ℓ ^ 2 ≤ c)
 
 /-! ### Clique-subset truncation bound -/
 
-private theorem choose_sub_mul_le (u k : ℕ) :
-    ∀ c ≤ k, c ≤ u → (u - c) ^ c * Nat.choose (u - c) (k - c) ≤ k ^ c * Nat.choose u k
-  | 0, _, _ => by simp
-  | c + 1, hck, hcu => by
-    have ih := choose_sub_mul_le u k c (by omega) (by omega)
-    have hstep : (u - c) * Nat.choose (u - (c + 1)) (k - (c + 1)) =
-        (k - c) * Nat.choose (u - c) (k - c) := by
-      have hu1 : u - c = (u - (c + 1)) + 1 := by omega
-      have hk1 : k - c = (k - (c + 1)) + 1 := by omega
-      rw [hu1, hk1, Nat.mul_comm (k - (c + 1) + 1)]
-      exact Nat.add_one_mul_choose_eq (u - (c + 1)) (k - (c + 1))
-    have hle1 : (u - (c + 1)) ^ (c + 1) * Nat.choose (u - (c + 1)) (k - (c + 1)) ≤
-        (u - c) ^ c * ((u - c) * Nat.choose (u - (c + 1)) (k - (c + 1))) := by
-      rw [pow_succ']
-      have hsub : u - (c + 1) ≤ u - c := by omega
-      have hpow : (u - (c + 1)) ^ c ≤ (u - c) ^ c := Nat.pow_le_pow_left hsub c
-      calc (u - (c + 1)) * (u - (c + 1)) ^ c * Nat.choose (u - (c + 1)) (k - (c + 1))
-          = (u - (c + 1)) ^ c * ((u - (c + 1)) * Nat.choose (u - (c + 1)) (k - (c + 1))) := by ring
-        _ ≤ (u - c) ^ c * ((u - c) * Nat.choose (u - (c + 1)) (k - (c + 1))) :=
-            Nat.mul_le_mul hpow (Nat.mul_le_mul_right _ hsub)
-    rw [hstep] at hle1
-    calc (u - (c + 1)) ^ (c + 1) * Nat.choose (u - (c + 1)) (k - (c + 1))
-        ≤ (u - c) ^ c * ((k - c) * Nat.choose (u - c) (k - c)) := hle1
-      _ = (k - c) * ((u - c) ^ c * Nat.choose (u - c) (k - c)) := by ring
-      _ ≤ k * (k ^ c * Nat.choose u k) := Nat.mul_le_mul (Nat.sub_le k c) ih
-      _ = k ^ (c + 1) * Nat.choose u k := by rw [pow_succ']; ring
-
 /-- **Single-set truncation bound.** Dropping a subset `C ⊆ U` of size at least `ℓ + 1` affects
 at most `((2 * k) / U.card) ^ (ℓ + 1) * Nat.choose U.card k` subsets `S ∈ U.powersetCard k`. -/
 theorem card_powersetCard_superset_le {v k ℓ : ℕ} (U C : Finset (Fin v))
@@ -311,36 +275,29 @@ theorem card_powersetCard_superset_le {v k ℓ : ℕ} (U C : Finset (Fin v))
   · have hClek : C.card ≤ k := Nat.le_of_not_lt hCk
     have hCleu : C.card ≤ U.card := card_le_card hCU
     rw [card_filter_powersetCard_subset C U k hCU hClek]
-    have hbase := choose_sub_mul_le U.card k C.card hClek hCleu
-    have hu2 : U.card ≤ 2 * (U.card - C.card) := by
-      have hsub := Nat.sub_add_cancel hCleu
-      linarith
-    have hfull : U.card ^ C.card * Nat.choose (U.card - C.card) (k - C.card) ≤
-        (2 * k) ^ C.card * Nat.choose U.card k := by
-      calc U.card ^ C.card * Nat.choose (U.card - C.card) (k - C.card)
-          ≤ (2 * (U.card - C.card)) ^ C.card * Nat.choose (U.card - C.card) (k - C.card) :=
-            Nat.mul_le_mul_right _ (Nat.pow_le_pow_left hu2 C.card)
-        _ = 2 ^ C.card * ((U.card - C.card) ^ C.card *
-              Nat.choose (U.card - C.card) (k - C.card)) := by
-            rw [mul_pow]
-            ring
-        _ ≤ 2 ^ C.card * (k ^ C.card * Nat.choose U.card k) := Nat.mul_le_mul_left _ hbase
-        _ = (2 * k) ^ C.card * Nat.choose U.card k := by
-            rw [mul_pow]
-            ring
-    have hupos : 0 < U.card ^ (C.card - (ℓ + 1)) := Nat.pow_pos (by linarith)
-    apply Nat.le_of_mul_le_mul_right _ hupos
-    calc U.card ^ (ℓ + 1) * Nat.choose (U.card - C.card) (k - C.card) *
-            U.card ^ (C.card - (ℓ + 1))
-        = (U.card ^ (ℓ + 1) * U.card ^ (C.card - (ℓ + 1))) *
-            Nat.choose (U.card - C.card) (k - C.card) := by ring
-      _ = U.card ^ C.card * Nat.choose (U.card - C.card) (k - C.card) := by
-            rw [← pow_add, Nat.add_sub_of_le hCge]
-      _ ≤ (2 * k) ^ C.card * Nat.choose U.card k := hfull
-      _ = ((2 * k) ^ (ℓ + 1) * (2 * k) ^ (C.card - (ℓ + 1))) * Nat.choose U.card k := by
-            rw [← pow_add, Nat.add_sub_of_le hCge]
-      _ = (2 * k) ^ (ℓ + 1) * Nat.choose U.card k * (2 * k) ^ (C.card - (ℓ + 1)) := by ring
-      _ ≤ (2 * k) ^ (ℓ + 1) * Nat.choose U.card k * U.card ^ (C.card - (ℓ + 1)) :=
-            Nat.mul_le_mul_left _ (Nat.pow_le_pow_left hu _)
+    have hfull : U.card ^ C.card * (U.card - C.card).choose (k - C.card) ≤
+        k ^ C.card * U.card.choose k := by
+      refine Nat.le_of_mul_le_mul_left ?_ (Nat.choose_pos hCleu)
+      calc U.card.choose C.card * (U.card ^ C.card * (U.card - C.card).choose (k - C.card))
+          = U.card ^ C.card * (U.card.choose C.card * (U.card - C.card).choose (k - C.card)) := by
+              ring
+        _ = U.card.choose k * (k.choose C.card * U.card ^ C.card) := by
+              rw [← Nat.choose_mul (n := U.card) hClek]; ring
+        _ ≤ U.card.choose k * (U.card.choose C.card * k ^ C.card) :=
+              Nat.mul_le_mul_left _ (Nat.choose_mul_pow_le (by omega) C.card)
+        _ = U.card.choose C.card * (k ^ C.card * U.card.choose k) := by ring
+    refine Nat.le_of_mul_le_mul_right (c := U.card ^ (C.card - (ℓ + 1))) ?_
+      (Nat.pow_pos (by omega))
+    calc U.card ^ (ℓ + 1) * (U.card - C.card).choose (k - C.card) * U.card ^ (C.card - (ℓ + 1))
+        = U.card ^ (ℓ + 1 + (C.card - (ℓ + 1))) * (U.card - C.card).choose (k - C.card) := by
+            rw [pow_add]; ring
+      _ = U.card ^ C.card * (U.card - C.card).choose (k - C.card) := by
+            rw [Nat.add_sub_of_le hCge]
+      _ ≤ k ^ C.card * U.card.choose k := hfull
+      _ = k ^ (ℓ + 1) * U.card.choose k * k ^ (C.card - (ℓ + 1)) := by
+            rw [mul_right_comm, ← pow_add, Nat.add_sub_of_le hCge]
+      _ ≤ (2 * k) ^ (ℓ + 1) * U.card.choose k * U.card ^ (C.card - (ℓ + 1)) :=
+            Nat.mul_le_mul (Nat.mul_le_mul_right _ (Nat.pow_le_pow_left (by omega) _))
+              (Nat.pow_le_pow_left (by omega) _)
 
 end Cslib.Logic.ESO.Horn.NegationBounded

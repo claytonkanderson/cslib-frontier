@@ -12,7 +12,6 @@ import CslibFrontier.Logics.SecondOrder.Horn.NegationBounded.ApproxLFP
 import CslibFrontier.Logics.SecondOrder.Horn.NegationBounded.BlockElim
 import Mathlib.NumberTheory.Bertrand
 import Mathlib.Tactic.Linarith
-import Mathlib.Tactic.NormNum
 import Mathlib.Tactic.Ring
 
 /-!
@@ -162,7 +161,7 @@ private theorem stage_contradiction_pow2 {v B w u T k₀ ℓ p h_clq M R_ar NV C
           (Nat.le_mul_of_pos_right _ (Nat.one_le_pow (5 * (2 ^ k₀ * T)) 2 (by omega))))
         (Nat.mul_le_mul (Nat.add_le_add_right hq 2) hmf2')).trans_eq (by ring)
     have hp_eq2 : p = 8 * (2 ^ k₀ * T) := by
-      rw [hp_eq, hT_eq, ← pow_add, show (8 : ℕ) = 2 ^ 3 by norm_num, ← pow_add]
+      rw [hp_eq, hT_eq, ← pow_add, show (8 : ℕ) = 2 ^ 3 from rfl, ← pow_add]
       congr 1
       ring
     have hpos_T : 0 < 2 ^ k₀ * T :=
@@ -289,7 +288,7 @@ theorem boundedTargetStmt_of_eventually_le_negBudget (b : ℕ → ℕ)
         omega)
     have h2 := (Nat.log_lt_iff_lt_pow (by omega) (by omega)).mpr
       (show Nat.log 2 v < 2 ^ (u + 2) by
-        rw [pow_add, ← hT_eq, show (2 ^ 2 : ℕ) = 4 by norm_num]
+        rw [pow_add, ← hT_eq, show (2 ^ 2 : ℕ) = 4 from rfl]
         omega)
     omega
   have hB_le : b v ≤ 4 * T := by
