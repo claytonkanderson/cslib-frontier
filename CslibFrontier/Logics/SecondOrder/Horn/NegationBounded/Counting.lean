@@ -10,7 +10,7 @@ module
 public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.CliqueOn
 public import CslibFrontier.Foundations.Combinatorics.Sunflower.Pluck
 public import Mathlib.Combinatorics.SimpleGraph.Clique
-import CslibFrontier.Foundations.Data.Finset.CardCover
+import CslibFrontier.Computability.Circuit.Monotone.Clique.Negative
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
 
@@ -46,8 +46,6 @@ generating the `U`-scoped Turán graph `colorGraph U χ` (`Adj x y ↔ x ∈ U �
   on `U`.
 * `Cslib.Logic.ESO.Horn.NegationBounded.cliqueFree_colorGraph`: any `(h - 1)`-coloring graph is
   `h`-clique-free.
-* `Cslib.Logic.ESO.Horn.NegationBounded.card_bad_sunflower`: single-sunflower false-positive bound
-  on colorings.
 * `Cslib.Logic.ESO.Horn.NegationBounded.pluckNormalForm_spec`: full specification of
   `Cslib.pluckNormalForm` on `U`-scoped colorings and cliques.
 * `Cslib.Logic.ESO.Horn.NegationBounded.card_evalFam_nonempty_ge`: every nonempty small family
@@ -112,21 +110,6 @@ theorem isClique_colorGraph_iff {v c : ℕ} {U A : Finset (Fin v)} (hAU : A ⊆ 
   · intro hinj x hx y hy hne
     exact ⟨hAU hx, hAU hy, fun heq => hne (hinj hx hy heq)⟩
 
-/-- If `A ⊆ S`, then `A` is a clique in `cliqueOn S`. -/
-theorem isClique_cliqueOn_of_subset {v : ℕ} {S A : Finset (Fin v)} (hAS : A ⊆ S) :
-    (cliqueOn S).IsClique (A : Set (Fin v)) :=
-  fun _ hx _ hy hne => ⟨hAS hx, hAS hy, hne⟩
-
-/-- Conversely, any clique `A` in `cliqueOn S` of size at least `2` is contained in `S`. -/
-theorem subset_of_isClique_cliqueOn {v : ℕ} {S A : Finset (Fin v)} (hcard : 2 ≤ A.card)
-    (hcl : (cliqueOn S).IsClique (A : Set (Fin v))) : A ⊆ S := by
-  intro x hx
-  have hne : (A.erase x).Nonempty := by
-    rw [← card_pos, card_erase_of_mem hx]
-    omega
-  obtain ⟨y, hy⟩ := hne
-  exact (hcl hx (mem_of_mem_erase hy) (ne_of_mem_erase hy).symm).1
-
 /-- Monotone DNF evaluation of a family of vertex subsets on a graph `G`: some member of `ℱ` forms
 a clique in `G`. -/
 @[expose]
@@ -152,113 +135,39 @@ theorem evalFam_union {v : ℕ} (G : SimpleGraph (Fin v))
     · exact ⟨A, Or.inl h1, hcl⟩
     · exact ⟨A, Or.inr h2, hcl⟩
 
-/-- `evalFam` is monotone in the graph `G`. -/
-theorem evalFam_mono_graph {v : ℕ} {G₁ G₂ : SimpleGraph (Fin v)} (hG : G₁ ≤ G₂)
-    {ℱ : Finset (Finset (Fin v))} (h : evalFam G₁ ℱ) : evalFam G₂ ℱ := by
-  obtain ⟨A, hA, hcl⟩ := h
-  exact ⟨A, hA, hcl.mono hG⟩
-
 /-! ### Sunflower false-positive bound and `pluckNormalForm_spec` -/
 
-open scoped Classical in
-/-- **Single-sunflower false-positive bound.** For a `Cslib.IsSunflower 𝒮 C` of sets of size at
-most `ℓ` (`2 * ℓ ^ 2 ≤ c`), at most `c ^ v / 2 ^ 𝒮.card` colorings make `C` rainbow while failing
-to make any petal rainbow. -/
-theorem card_bad_sunflower {v c ℓ : ℕ} (hc : 2 * ℓ ^ 2 ≤ c)
-    {𝒮 : Finset (Finset (Fin v))} {C : Finset (Fin v)}
-    (hsf : Cslib.IsSunflower 𝒮 C) (hcard : ∀ A ∈ 𝒮, A.card ≤ ℓ) :
-    2 ^ 𝒮.card *
-      (Finset.univ.filter fun χ : Fin v → Fin c =>
-        Set.InjOn χ (C : Set (Fin v)) ∧ ∀ A ∈ 𝒮, ¬ Set.InjOn χ (A : Set (Fin v))).card
-      ≤ c ^ v := by
-  let Target := Finset.univ.filter fun χ : Fin v → Fin c =>
-    Set.InjOn χ (C : Set (Fin v)) ∧ ∀ A ∈ 𝒮, ¬ Set.InjOn χ (A : Set (Fin v))
-  rcases Target.eq_empty_or_nonempty with hemp | ⟨χ₀, hχ₀⟩
-  · change 2 ^ 𝒮.card * Target.card ≤ c ^ v
-    rw [hemp, card_empty, Nat.mul_zero]
-    exact Nat.zero_le _
-  let pairs (A : Finset (Fin v)) : Finset (Fin v × Fin v) :=
-    ((A \ C) ×ˢ A).filter fun uv => uv.1 ≠ uv.2
-  let Prof := ∀ A : 𝒮, pairs A.val
-  have hex_pair : ∀ (χ : Fin v → Fin c), χ ∈ Target →
-      ∃ π : Prof, ∀ A : 𝒮, χ (π A).val.1 = χ (π A).val.2 := fun χ hχ => by
-    obtain ⟨hC, hS⟩ := (mem_filter.mp hχ).2
-    have hstep : ∀ A : 𝒮, ∃ uv : pairs A.val, χ uv.val.1 = χ uv.val.2 := fun A => by
-      have hnot := hS A.val A.property
-      simp only [Set.InjOn, not_forall] at hnot
-      obtain ⟨u, hu, w, hw, heq, hne⟩ := hnot
-      by_cases huC : u ∈ C
-      · have hwC : w ∉ C := fun hwC => hne (hC huC hwC heq)
-        exact ⟨⟨(w, u), mem_filter.mpr ⟨mem_product.mpr ⟨mem_sdiff.mpr ⟨hw, hwC⟩, hu⟩,
-          Ne.symm hne⟩⟩, heq.symm⟩
-      · exact ⟨⟨(u, w), mem_filter.mpr ⟨mem_product.mpr ⟨mem_sdiff.mpr ⟨hu, huC⟩, hw⟩, hne⟩⟩, heq⟩
-    exact Classical.axiomOfChoice hstep
-  have hfst_inj : ∀ π : Prof, Function.Injective fun A : 𝒮 => (π A).val.1 := fun π A B hAB => by
-    by_contra hne
-    have hAB' : (π A).val.1 = (π B).val.1 := hAB
-    have hA := mem_sdiff.mp (mem_product.mp (mem_filter.mp (π A).property).1).1
-    have hB := mem_sdiff.mp (mem_product.mp (mem_filter.mp (π B).property).1).1
-    have hAB_ne : A.val ≠ B.val := fun e => hne (Subtype.ext e)
-    exact hA.2 (hsf.2 A.property B.property hAB_ne ▸ mem_inter.mpr ⟨hA.1, hAB' ▸ hB.1⟩)
-  have hScard_le : 𝒮.card ≤ v := by
-    obtain ⟨π₀, _⟩ := hex_pair χ₀ hχ₀
-    simpa only [Fintype.card_coe, Fintype.card_fin] using
-      Fintype.card_le_of_injective _ (hfst_inj π₀)
-  have hprof_card : Fintype.card Prof ≤ (ℓ ^ 2) ^ 𝒮.card := by
-    rw [Fintype.card_pi]
-    calc ∏ A : 𝒮, Fintype.card (pairs A.val)
-        ≤ ∏ _A : 𝒮, ℓ ^ 2 := prod_le_prod fun A _ => by
-          rw [Fintype.card_coe]
-          calc (pairs A.val).card ≤ ((A.val \ C) ×ˢ A.val).card := card_le_card (filter_subset _ _)
-            _ = (A.val \ C).card * A.val.card := card_product _ _
-            _ ≤ ℓ * ℓ := Nat.mul_le_mul ((card_le_card sdiff_subset).trans (hcard A.val A.property))
-                (hcard A.val A.property)
-            _ = ℓ ^ 2 := (pow_two ℓ).symm
-      _ = (ℓ ^ 2) ^ 𝒮.card := by simp
-  have hfiber_le : ∀ π : Prof,
-      (univ.filter fun χ : Fin v → Fin c => ∀ A : 𝒮, χ (π A).val.1 = χ (π A).val.2).card ≤
-        c ^ (v - 𝒮.card) := fun π => by
-    let sel : Finset (Fin v) := univ.image fun A : 𝒮 => (π A).val.1
-    let O := (univ : Finset (Fin v)) \ sel
-    have hsel_card : sel.card = 𝒮.card := by
-      rw [card_image_of_injective _ (hfst_inj π), card_univ, Fintype.card_coe]
-    have hsnd_not : ∀ A : 𝒮, (π A).val.2 ∉ sel := fun A hmem => by
-      obtain ⟨B, _, hBA⟩ := mem_image.mp hmem
-      have hAp := mem_filter.mp (π A).property
-      have hBp := mem_filter.mp (π B).property
-      by_cases hAB : A = B
-      · subst hAB
-        exact hAp.2 hBA
-      · have hB1 := mem_sdiff.mp (mem_product.mp hBp.1).1
-        have hA2 := (mem_product.mp hAp.1).2
-        have hne : A.val ≠ B.val := fun e => hAB (Subtype.ext e)
-        exact hB1.2 (hsf.2 A.property B.property hne ▸ mem_inter.mpr ⟨hBA ▸ hA2, hB1.1⟩)
-    let fib := univ.filter fun χ : Fin v → Fin c => ∀ A : 𝒮, χ (π A).val.1 = χ (π A).val.2
-    have hinj : Function.Injective fun (χ : fib) (x : O) => χ.val x.val := fun χ₁ χ₂ heq =>
-      Subtype.ext <| funext fun x => by
-        by_cases hx : x ∈ sel
-        · obtain ⟨A, _, rfl⟩ := mem_image.mp hx
-          rw [(mem_filter.mp χ₁.property).2 A, (mem_filter.mp χ₂.property).2 A]
-          exact congrFun heq ⟨_, mem_sdiff.mpr ⟨mem_univ _, hsnd_not A⟩⟩
-        · exact congrFun heq ⟨x, mem_sdiff.mpr ⟨mem_univ _, hx⟩⟩
-    have hcard_O : O.card = v - 𝒮.card := by
-      rw [card_sdiff_of_subset (subset_univ _), card_univ, Fintype.card_fin, hsel_card]
-    simpa only [Fintype.card_coe, Fintype.card_fun, Fintype.card_fin, hcard_O] using
-      Fintype.card_le_of_injective _ hinj
-  have hTarget_le : Target.card ≤ (ℓ ^ 2) ^ 𝒮.card * c ^ (v - 𝒮.card) := by
-    have hcov := card_le_card_mul_of_forall_exists (t := (univ : Finset Prof))
-      (fun π => univ.filter fun χ : Fin v → Fin c => ∀ A : 𝒮, χ (π A).val.1 = χ (π A).val.2)
-      (fun χ hχ => let ⟨π, hπ⟩ := hex_pair χ hχ; ⟨π, mem_univ π, mem_filter.mpr ⟨mem_univ χ, hπ⟩⟩)
-      (fun π _ => hfiber_le π)
-    rw [card_univ] at hcov
-    exact hcov.trans (Nat.mul_le_mul_right _ hprof_card)
-  calc 2 ^ 𝒮.card * Target.card
-      ≤ 2 ^ 𝒮.card * ((ℓ ^ 2) ^ 𝒮.card * c ^ (v - 𝒮.card)) := Nat.mul_le_mul_left _ hTarget_le
-    _ = (2 * ℓ ^ 2) ^ 𝒮.card * c ^ (v - 𝒮.card) := by rw [mul_pow, Nat.mul_assoc]
-    _ ≤ c ^ 𝒮.card * c ^ (v - 𝒮.card) :=
-        Nat.mul_le_mul_right _ (Nat.pow_le_pow_left hc 𝒮.card)
-    _ = c ^ (𝒮.card + (v - 𝒮.card)) := (pow_add c _ _).symm
-    _ = c ^ v := by rw [Nat.add_sub_of_le hScard_le]
+private theorem evalFam_colorGraph_iff_accepts {v c : ℕ} {U : Finset (Fin v)}
+    {ℱ : Finset (Finset (Fin v))} (hℱ : ∀ A ∈ ℱ, A ⊆ U) (χ : Fin v → Fin c) :
+    evalFam (colorGraph U χ) ℱ ↔
+      Cslib.Circuits.Monotone.Accepts ℱ (Cslib.Circuits.Clique.ofColoring χ) := by
+  refine exists_congr fun A => and_congr_right fun hA => ?_
+  rw [isClique_colorGraph_iff (hℱ A hA) χ, Cslib.Circuits.Clique.contains_ofColoring_iff]
+
+private theorem pluck_subset_of_lt {v p : ℕ} (hvp : v < p)
+    {ℋ 𝒢 : Finset (Finset (Fin v))} (hstep : Cslib.Pluck p ℋ 𝒢) : 𝒢 ⊆ ℋ := by
+  classical
+  obtain ⟨_, S, hSℋ, hSp, K, hSK, rfl⟩ := hstep
+  have hmem : K ∈ S := by
+    by_contra hK
+    have hex : ∀ A : S, ∃ x : Fin v, x ∈ A.val \ K := fun A => by
+      by_contra hall
+      push Not at hall
+      have hsub : A.val ⊆ K := fun x hx => by
+        by_contra hxK
+        exact hall x (mem_sdiff.mpr ⟨hx, hxK⟩)
+      exact hK (Subset.antisymm (hSK.subset_of_mem A.property) hsub ▸ A.property)
+    choose f hf using hex
+    have hinj : Function.Injective f := fun A B hAB => by
+      by_contra hne
+      have hA := mem_sdiff.mp (hf A)
+      have hB := mem_sdiff.mp (hf B)
+      have hne' : A.val ≠ B.val := fun e => hne (Subtype.ext e)
+      exact hA.2 (hSK.2 A.property B.property hne' ▸ mem_inter.mpr ⟨hA.1, hAB ▸ hB.1⟩)
+    have hcard := Fintype.card_le_of_injective f hinj
+    rw [Fintype.card_coe, Fintype.card_fin, hSp] at hcard
+    omega
+  exact insert_subset (hSℋ hmem) sdiff_subset
 
 open scoped Classical in
 /-- **Full specification of `Cslib.pluckNormalForm` on `U`-scoped graphs.** Plucking any family
@@ -278,59 +187,56 @@ theorem pluckNormalForm_spec {v c ℓ p : ℕ} (hp : 2 ≤ p) (hc : 2 * ℓ ^ 2 
         evalFam (colorGraph U χ) (Cslib.pluckNormalForm p ℱ) ∧
           ¬ evalFam (colorGraph U χ) ℱ).card
       ≤ ℱ.card * c ^ v := by
-  obtain ⟨m, hm, hrel⟩ := Cslib.relatesInSteps_pluckNormalForm (p := p) ℱ
-  have hsteps : ∀ {𝒢 : Finset (Finset (Fin v))} {k : ℕ},
-      Relation.RelatesInSteps (Cslib.Pluck p) ℱ 𝒢 k →
-      (∀ A ∈ 𝒢, A ⊆ U ∧ A.card ≤ ℓ) ∧
-      2 ^ p * (Finset.univ.filter fun χ : Fin v → Fin c =>
-        evalFam (colorGraph U χ) 𝒢 ∧ ¬ evalFam (colorGraph U χ) ℱ).card ≤ k * c ^ v := by
+  obtain ⟨m, _, hrel⟩ := Cslib.relatesInSteps_pluckNormalForm (p := p) ℱ
+  have hsub_U : ∀ {𝒢 : Finset (Finset (Fin v))} {k : ℕ},
+      Relation.RelatesInSteps (Cslib.Pluck p) ℱ 𝒢 k → ∀ A ∈ 𝒢, A ⊆ U := by
     intro 𝒢 k h
     induction h with
-    | refl =>
-      refine ⟨hℱ, ?_⟩
-      have hemp : (Finset.univ.filter fun χ : Fin v → Fin c =>
-          evalFam (colorGraph U χ) ℱ ∧ ¬ evalFam (colorGraph U χ) ℱ) = ∅ := by
-        rw [filter_eq_empty_iff]
-        rintro _ _ ⟨h1, h2⟩
-        exact h2 h1
+    | refl => exact fun A hA => (hℱ A hA).1
+    | tail _ _ _ _ hstep ih =>
+      exact fun A hA => let ⟨B, hB, hAB⟩ := hstep.exists_superset hA; Subset.trans hAB (ih B hB)
+  have hpl_U : ∀ A ∈ Cslib.pluckNormalForm p ℱ, A ⊆ U := hsub_U hrel
+  refine ⟨Cslib.card_pluckNormalForm_le hp (fun A hA => (hℱ A hA).2),
+    fun A hA => ⟨hpl_U A hA,
+      Cslib.forall_card_le_pluckNormalForm (fun B hB => (hℱ B hB).2) A hA⟩, ?_, ?_⟩
+  · intro S ⟨A, hA, hclA⟩
+    obtain ⟨B, hB, hBA⟩ := Cslib.exists_subset_of_mem_pluckNormalForm (p := p) hA
+    exact ⟨B, hB, hclA.subset (coe_subset.mpr hBA)⟩
+  · have hfilt : (Finset.univ.filter fun χ : Fin v → Fin c =>
+        evalFam (colorGraph U χ) (Cslib.pluckNormalForm p ℱ) ∧ ¬ evalFam (colorGraph U χ) ℱ) =
+        Cslib.Circuits.Monotone.Negative.stepExceptions c ℱ (Cslib.pluckNormalForm p ℱ) := by
+      ext χ
+      simp only [mem_filter, mem_univ, true_and,
+        Cslib.Circuits.Monotone.Negative.mem_stepExceptions,
+        evalFam_colorGraph_iff_accepts hpl_U,
+        evalFam_colorGraph_iff_accepts (fun A hA => (hℱ A hA).1)]
+    rw [hfilt]
+    by_cases hpv : p ≤ v
+    · have hstep := Cslib.Circuits.Monotone.Negative.card_stepExceptions_pluckNormalForm_le
+        (p := p) (r := c) (w := ℓ) (fun A hA => (hℱ A hA).2)
+      calc 2 ^ p * (Cslib.Circuits.Monotone.Negative.stepExceptions c ℱ
+              (Cslib.pluckNormalForm p ℱ)).card
+          ≤ 2 ^ p * (ℱ.card * ((ℓ ^ 2) ^ p * c ^ (v - p))) := Nat.mul_le_mul_left _ hstep
+        _ = ℱ.card * ((2 * ℓ ^ 2) ^ p * c ^ (v - p)) := by rw [mul_pow]; ring
+        _ ≤ ℱ.card * (c ^ p * c ^ (v - p)) :=
+            Nat.mul_le_mul_left _ (Nat.mul_le_mul_right _ (Nat.pow_le_pow_left hc p))
+        _ = ℱ.card * c ^ (p + (v - p)) := by rw [← pow_add]
+        _ = ℱ.card * c ^ v := by rw [Nat.add_sub_of_le hpv]
+    · have hsub_F : ∀ {𝒢 : Finset (Finset (Fin v))} {k : ℕ},
+          Relation.RelatesInSteps (Cslib.Pluck p) ℱ 𝒢 k → 𝒢 ⊆ ℱ := by
+        intro 𝒢 k h
+        induction h with
+        | refl => exact Subset.rfl
+        | tail _ _ _ _ hstep ih => exact Subset.trans (pluck_subset_of_lt (by omega) hstep) ih
+      have hemp : Cslib.Circuits.Monotone.Negative.stepExceptions c ℱ
+          (Cslib.pluckNormalForm p ℱ) = ∅ := by
+        rw [eq_empty_iff_forall_notMem]
+        intro χ hχ
+        rw [Cslib.Circuits.Monotone.Negative.mem_stepExceptions] at hχ
+        obtain ⟨⟨A, hA, hcont⟩, hnot⟩ := hχ
+        exact hnot ⟨A, hsub_F hrel hA, hcont⟩
       rw [hemp, card_empty, Nat.mul_zero]
       exact Nat.zero_le _
-    | @tail ℋ 𝒢' n _ hstep ih =>
-      obtain ⟨hℋ, ih_fp⟩ := ih
-      refine ⟨fun A hA => let ⟨B, hB, hAB⟩ := hstep.exists_superset hA
-        ⟨Subset.trans hAB (hℋ B hB).1, le_trans (card_le_card hAB) (hℋ B hB).2⟩, ?_⟩
-      obtain ⟨_, S, hSℋ, hScard, K, hSK, rfl⟩ := hstep
-      obtain ⟨A₀, hA₀⟩ := card_pos.mp (by omega : 0 < S.card)
-      have hKU : K ⊆ U := Subset.trans (hSK.subset_of_mem hA₀) (hℋ A₀ (hSℋ hA₀)).1
-      have hcov := card_le_card_add_card
-        (s := Finset.univ.filter fun χ : Fin v → Fin c =>
-          evalFam (colorGraph U χ) (insert K (ℋ \ S)) ∧ ¬ evalFam (colorGraph U χ) ℱ)
-        (t₁ := Finset.univ.filter fun χ : Fin v → Fin c =>
-          evalFam (colorGraph U χ) ℋ ∧ ¬ evalFam (colorGraph U χ) ℱ)
-        (t₂ := Finset.univ.filter fun χ : Fin v → Fin c =>
-          Set.InjOn χ (K : Set (Fin v)) ∧ ∀ A ∈ S, ¬ Set.InjOn χ (A : Set (Fin v)))
-        (fun χ hχ => by
-          obtain ⟨hins, hnotℱ⟩ := (mem_filter.mp hχ).2
-          by_cases hℋev : evalFam (colorGraph U χ) ℋ
-          · exact Or.inl (mem_filter.mpr ⟨mem_univ _, hℋev, hnotℱ⟩)
-          · right
-            refine mem_filter.mpr ⟨mem_univ _, ?_⟩
-            rcases hins with ⟨A, hA, hclA⟩
-            rcases mem_insert.mp hA with rfl | hA'
-            · exact ⟨(isClique_colorGraph_iff hKU χ).mp hclA, fun B hB hinjB =>
-                hℋev ⟨B, hSℋ hB, (isClique_colorGraph_iff (hℋ B (hSℋ hB)).1 χ).mpr hinjB⟩⟩
-            · exact False.elim (hℋev ⟨A, (mem_sdiff.mp hA').1, hclA⟩))
-      have hbad := hScard ▸ card_bad_sunflower hc hSK (fun A hA => (hℋ A (hSℋ hA)).2)
-      calc 2 ^ p * _ ≤ 2 ^ p * (_ + _) := Nat.mul_le_mul_left _ hcov
-        _ = 2 ^ p * _ + 2 ^ p * _ := Nat.mul_add _ _ _
-        _ ≤ n * c ^ v + c ^ v := Nat.add_le_add ih_fp hbad
-        _ = (n + 1) * c ^ v := by ring
-  obtain ⟨hsub, hfp⟩ := hsteps hrel
-  refine ⟨Cslib.card_pluckNormalForm_le hp (fun A hA => (hℱ A hA).2), hsub, ?_,
-    le_trans hfp (Nat.mul_le_mul_right _ hm)⟩
-  intro S ⟨A, hA, hclA⟩
-  obtain ⟨B, hB, hBA⟩ := Cslib.exists_subset_of_mem_pluckNormalForm (p := p) hA
-  exact ⟨B, hB, hclA.subset (coe_subset.mpr hBA)⟩
 
 /-! ### Nonempty-family coloring lower bound -/
 
@@ -342,25 +248,23 @@ theorem card_evalFam_nonempty_ge {v c ℓ : ℕ} (hc : 2 * ℓ ^ 2 ≤ c)
     (hℱ : ∀ A ∈ ℱ, A ⊆ U ∧ A.card ≤ ℓ) :
     c ^ v ≤ 2 * (Finset.univ.filter fun χ : Fin v → Fin c =>
       evalFam (colorGraph U χ) ℱ).card := by
-  obtain ⟨A, hA⟩ := hne
-  have hsf : Cslib.IsSunflower ({A} : Finset (Finset (Fin v))) ∅ :=
-    ⟨by simp, fun _ h₁ _ h₂ hne => absurd (by rw [mem_singleton.mp h₁, mem_singleton.mp h₂]) hne⟩
-  have hbad := card_bad_sunflower (c := c) hc hsf (fun B hB => (mem_singleton.mp hB) ▸ (hℱ A hA).2)
-  rw [card_singleton, pow_one] at hbad
-  have hsplit := card_filter_add_card_filter_not (s := (univ : Finset (Fin v → Fin c)))
-    (p := fun χ => Set.InjOn χ (A : Set (Fin v)))
-  rw [card_univ, Fintype.card_fun, Fintype.card_fin, Fintype.card_fin] at hsplit
-  have hnot_le : (univ.filter fun χ : Fin v → Fin c => ¬ Set.InjOn χ (A : Set (Fin v))).card ≤
-      (Finset.univ.filter fun χ : Fin v → Fin c =>
-        Set.InjOn χ ((∅ : Finset (Fin v)) : Set (Fin v)) ∧
-          ∀ B ∈ ({A} : Finset (Finset (Fin v))), ¬ Set.InjOn χ (B : Set (Fin v))).card :=
-    card_filter_le_card_filter fun _ _ h =>
-      ⟨by simp, fun B hB => (mem_singleton.mp hB) ▸ h⟩
-  have hacc_le : (univ.filter fun χ : Fin v → Fin c => Set.InjOn χ (A : Set (Fin v))).card ≤
-      (Finset.univ.filter fun χ : Fin v → Fin c => evalFam (colorGraph U χ) ℱ).card :=
-    card_filter_le_card_filter fun χ _ h =>
-      ⟨A, hA, (isClique_colorGraph_iff (hℱ A hA).1 χ).mpr h⟩
-  linarith
+  have hfilt : (Finset.univ.filter fun χ : Fin v → Fin c => evalFam (colorGraph U χ) ℱ) =
+      Cslib.Circuits.Monotone.Negative.acceptedColorings c ℱ := by
+    ext χ
+    simp only [mem_filter, mem_univ, true_and, Cslib.Circuits.Monotone.Negative.acceptedColorings,
+      evalFam_colorGraph_iff_accepts (fun A hA => (hℱ A hA).1)]
+  rw [hfilt]
+  rcases Nat.eq_zero_or_pos v with rfl | hv
+  · obtain ⟨A, hA⟩ := hne
+    have huniv : Cslib.Circuits.Monotone.Negative.acceptedColorings c ℱ = Finset.univ := by
+      rw [eq_univ_iff_forall]
+      intro χ
+      rw [Cslib.Circuits.Monotone.Negative.acceptedColorings, mem_filter]
+      exact ⟨mem_univ _, A, hA, Cslib.Circuits.Clique.contains_ofColoring_iff.mpr fun x => x.elim0⟩
+    simp only [huniv, card_univ, Fintype.card_fun, Fintype.card_fin, pow_zero]
+    decide
+  · exact Cslib.Circuits.Monotone.Negative.half_le_card_acceptedColorings hv hc
+      (fun A hA => (hℱ A hA).2) hne
 
 /-! ### Clique-subset truncation bound -/
 

@@ -11,6 +11,7 @@ public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.TwoAffineSelec
 public import CslibFrontier.Logics.FirstOrder.Polarity
 public import CslibFrontier.Logics.SecondOrder.Horn.FiniteIteration
 public import CslibFrontier.Logics.SecondOrder.Horn.NegationBounded.CliqueLowerBound
+public import CslibFrontier.Logics.SecondOrder.Horn.NegationBounded.Counting
 public import CslibFrontier.Logics.SecondOrder.Horn.NegationBounded.Spec
 
 /-!

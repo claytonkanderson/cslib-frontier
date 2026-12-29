@@ -26,9 +26,10 @@ register_result "negation-bounded-so-horn-clique" where
   ]
   review := .recorded
   scope := "Unconditional uniform impossibility of deciding k-Clique on canonical ordered finite \
-    graphs Fin v (2 ≤ v) by any quantifier-free, E-positive existential second-order Horn \
-    sentence pair (Φ_step, Φ_final) over GraphStageLang within any stratified global-negation \
-    budget b(v) ≤ 2 ⌊log₂ v⌋ - 14 ⌊log₂ ⌊log₂ v⌋⌋ (with universal constant C = 14 independent \
-    of relation count, arities, clause count, body lengths, and clause variable widths). \
-    Combines tripartite two-affine-selector block-halving stage elimination (adapting \
+    graphs Fin v (2 ≤ v) by any quantifier-free existential second-order Horn sentence pair \
+    (Φ_step, Φ_final) over GraphStageLang whose clause guards are positive in both graph edges \
+    (adj) and prior stage bits (prevBit) (as in Anderson2026, §2.2), within any stratified \
+    global-negation budget b(v) ≤ 2 ⌊log₂ v⌋ - 14 ⌊log₂ ⌊log₂ v⌋⌋ (with universal constant C = 14 \
+    independent of relation count, arities, clause count, body lengths, and clause variable \
+    widths). Combines tripartite two-affine-selector block-halving stage elimination (adapting \
     Thompson2026, Section 2.2, Lemma 6) with direct sunflower-plucking LFP approximation."

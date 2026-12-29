@@ -7,8 +7,9 @@ Authors: Clayton K. Anderson
 module
 -- upstream: candidate
 
-public import CslibFrontier.Logics.SecondOrder.Horn.NegationBounded.ApproxLFP
-public import CslibFrontier.Logics.SecondOrder.Horn.NegationBounded.BlockElim
+public import CslibFrontier.Logics.SecondOrder.Horn.NegationBounded.Spec
+import CslibFrontier.Logics.SecondOrder.Horn.NegationBounded.ApproxLFP
+import CslibFrontier.Logics.SecondOrder.Horn.NegationBounded.BlockElim
 import Mathlib.NumberTheory.Bertrand
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.NormNum

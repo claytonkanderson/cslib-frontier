@@ -7,11 +7,13 @@ Authors: Clayton K. Anderson
 module
 -- upstream: candidate
 
+public import CslibFrontier.Foundations.Combinatorics.SimpleGraph.CliqueOn
+public import CslibFrontier.Foundations.Combinatorics.Sunflower
 public import CslibFrontier.Logics.SecondOrder.Horn.FiniteIteration
-public import CslibFrontier.Logics.SecondOrder.Horn.NegationBounded.Counting
 public import CslibFrontier.Logics.SecondOrder.Horn.NegationBounded.Spec
 import CslibFrontier.Foundations.Data.Finset.CardCover
 import CslibFrontier.Foundations.Data.List.FoldMax
+import CslibFrontier.Logics.SecondOrder.Horn.NegationBounded.Counting
 import Mathlib.Algebra.BigOperators.Ring.Finset
 import Mathlib.Tactic.Linarith
 import Mathlib.Tactic.Ring
@@ -280,41 +282,6 @@ private theorem bgSets_subset_card {v w ℓ : ℕ} [Fact (2 ≤ v)] (hℓ : w + 
     ((card_le_card hBpow).trans <| (card_le_card inter_subset_left).trans <|
       (card_guardVerts_le ρ).trans hℓ)
 
-private theorem realize_guard_mono {v w : ℕ} [Fact (2 ≤ v)] {G₁ G₂ : SimpleGraph (Fin v)}
-    (hG : G₁ ≤ G₂) (k : Fin (v + 1)) (stage : ℕ) (prevBits : Fin v → Bool)
-    {guard : GraphStageLang.Formula (Fin w)} (hpos : FO.IsPositiveIn isMonotoneRel guard)
-    (ρ : Fin w → Fin v)
-    (h : @Formula.Realize GraphStageLang (Fin v)
-      (stageStructure G₁ k stage prevBits) (Fin w) guard ρ) :
-    @Formula.Realize GraphStageLang (Fin v)
-      (stageStructure G₂ k stage prevBits) (Fin w) guard ρ := by
-  refine FO.realize_mono_of_isPositiveIn
-    (stageStructure G₁ k stage prevBits) (stageStructure G₂ k stage prevBits)
-    (fun f _ => ?_) (fun r hr _ hx => ?_) (fun r hr _ => ?_) hpos ρ h
-  · rcases f with ((f | f) | f) | f
-    · exact Empty.elim f
-    · exact Empty.elim f
-    · exact Empty.elim f
-    · rfl
-  · rcases r with ((r | r) | r) | r
-    · cases r with
-      | adj => exact hG hx
-      | size => exact False.elim hr
-    · cases r with
-      | stageIdx => exact False.elim hr
-      | prevBit => exact hx
-    · cases r; exact False.elim hr
-    · cases r <;> exact False.elim hr
-  · rcases r with ((r | r) | r) | r
-    · cases r with
-      | adj => exact False.elim (hr trivial)
-      | size => exact Iff.rfl
-    · cases r with
-      | stageIdx => exact Iff.rfl
-      | prevBit => exact False.elim (hr trivial)
-    · cases r; exact Iff.rfl
-    · cases r <;> exact Iff.rfl
-
 private theorem bgSets_sound {v w : ℕ} [Fact (2 ≤ v)] (U : Finset (Fin v))
     (H : SimpleGraph (Fin v)) (k : Fin (v + 1)) (stage : ℕ) (prevBits : Fin v → Bool)
     {guard : GraphStageLang.Formula (Fin w)} (hpos : FO.IsPositiveIn isMonotoneRel guard)
@@ -327,7 +294,7 @@ private theorem bgSets_sound {v w : ℕ} [Fact (2 ≤ v)] (U : Finset (Fin v))
   obtain ⟨A, hA, hclA⟩ := hev
   have hle : cliqueOn A ⊔ H ≤ G ⊔ H :=
     sup_le_sup_right (fun _ _ hxy => hclA hxy.1 hxy.2.1 hxy.2.2) H
-  exact realize_guard_mono hle k stage prevBits hpos ρ (mem_filter.mp hA).2
+  exact realize_stageStructure_mono hle le_rfl hpos ρ (mem_filter.mp hA).2
 
 private theorem bgSets_complete_clique {v w : ℕ} [Fact (2 ≤ v)] (U : Finset (Fin v))
     (H : SimpleGraph (Fin v)) (k : Fin (v + 1)) (stage : ℕ) (prevBits : Fin v → Bool)
@@ -830,7 +797,7 @@ private theorem absLFP_spec {v c h_clq ℓ p : ℕ} [Fact (2 ≤ v)]
           obtain ⟨a, ha, hsig⟩ := (headMatches_eq_true ⟨i, tup⟩ q).mp hhm
           apply hnot
           rw [kleeneIter, Function.iterate_succ_apply']
-          exact ⟨Φ.clauses.get q.1, List.get_mem _ _, a, ha, q.2, hg, hb, hsig⟩)
+          exact ⟨Φ.clauses.get q.1, List.get_mem _ _, a, ha, q.2, ⟨hg, hb⟩, hsig⟩)
       have hstep_fp := ((Nat.mul_le_mul_left _ hcov).trans_eq (Finset.mul_sum _ _ _)).trans <|
         (sum_le_sum fun target _ => (hmatch target).2.1).trans <|
         (by rw [Finset.sum_mul, Finset.sum_mul] :
@@ -857,7 +824,7 @@ private theorem absLFP_spec {v c h_clq ℓ p : ℕ} [Fact (2 ≤ v)]
           simp only [ApproxComplete, not_forall] at hbad
           obtain ⟨i, tup, hlfp, hnot⟩ := hbad
           rw [kleeneIter, Function.iterate_succ_apply'] at hlfp
-          obtain ⟨C, hC, a, ha, ρ, hg, hb, hsig⟩ := hlfp
+          obtain ⟨C, hC, a, ha, ρ, ⟨hg, hb⟩, hsig⟩ := hlfp
           obtain ⟨idx, rfl⟩ := List.mem_iff_get.mp hC
           exact ⟨⟨i, tup⟩, mem_univ _, mem_filter.mpr ⟨hSpow, hgood,
             ⟨⟨idx, ρ⟩, mem_allPairs Φ v idx ρ,
